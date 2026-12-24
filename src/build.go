@@ -25,7 +25,6 @@ type edition struct {
 	posts            []*Post
 	categories, tags []*Term
 	stats            string
-	dashboard        *Dashboard
 }
 
 // published reports whether the edition gets pages: the root one always does,
@@ -48,7 +47,6 @@ type builder struct {
 	editions []*edition
 	feeds    map[string]Feed
 	sitemap  Sitemap
-	year     string // the newest post's year, for the footer
 }
 
 func build(opts Options) error {
@@ -127,7 +125,6 @@ func (b *builder) loadSite() error {
 	if origURL != "" && strings.HasPrefix(b.site.About, origURL+"/") {
 		b.site.About = b.site.URL + strings.TrimPrefix(b.site.About, origURL)
 	}
-	b.site.Commit = gitHead()
 	u, err := url.Parse(b.site.URL)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.Fragment != "" {
 		return fmt.Errorf("site URL must be an absolute HTTP(S) URL without query or fragment")
@@ -163,13 +160,11 @@ func (b *builder) prepare() error {
 		"local":   func(p string) string { return b.prefix + p },
 		"jsonld":  structuredData,
 		"asset":   func(p string) string { return b.prefix + "/static/" + b.version + "/" + p },
-		"year":    func() string { return b.year },
 		"anchors": withAnchors,
 		"profile": profileName,
 		"bare":    func(u string) string { return strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://") },
 		"script":  scripts.For,
 		"escape":  escapePath,
-		"mod":     func(a, b int) int { return a % b },
 	}).ParseFiles("templates/page.html")
 	if err != nil {
 		return err
@@ -222,7 +217,6 @@ func (b *builder) readEditions() error {
 			if p.History = gitHistory(name); len(p.History) > 0 && b.site.Repo != "" {
 				p.Source = b.site.Repo + "/blob/main/" + filepath.ToSlash(name)
 			}
-			b.year = max(b.year, p.Date[:4])
 			e.posts = append(e.posts, &p)
 		}
 		sort.Slice(e.posts, func(i, j int) bool {
@@ -289,7 +283,7 @@ func (b *builder) writeEdition(e *edition) error {
 func (b *builder) writeHome(e *edition) error {
 	home := e.lang.Base + "/"
 	ui := e.lang.UI
-	if err := b.page(home, Page{Lang: e.lang, Title: ui.Title, Description: ui.Description, Kind: "home", Posts: e.posts, Categories: e.categories, Tags: e.tags, Stats: e.stats, Dashboard: e.dashboard, Switch: b.switchTo(e, "/")}, ""); err != nil {
+	if err := b.page(home, Page{Lang: e.lang, Title: ui.Title, Description: ui.Description, Kind: "home", Posts: e.posts, Switch: b.switchTo(e, "/")}, ""); err != nil {
 		return err
 	}
 	b.sitemap.URLs = append(b.sitemap.URLs, Location{b.site.URL + escapePath(home), newestOf(e.posts)})
@@ -348,7 +342,7 @@ func (b *builder) writeTerms(e *edition) error {
 
 // writeNotFound writes the edition's 404.html; Cloudflare Pages serves the nearest one.
 func (b *builder) writeNotFound(e *edition) error {
-	return b.page(e.lang.Base+"/404.html", Page{Lang: e.lang, Title: e.lang.UI.NotFoundTitle + " — " + e.lang.UI.Title, Description: e.lang.UI.NotFoundDek, Kind: "404", Switch: b.switchTo(e, "/")}, "")
+	return b.page(e.lang.Base+"/404.html", Page{Lang: e.lang, Title: e.lang.UI.NotFoundTitle + " — " + e.lang.UI.Title, Description: e.lang.UI.NotFoundTitle, Kind: "404", Switch: b.switchTo(e, "/")}, "")
 }
 
 func (b *builder) write(name string, body []byte) error {

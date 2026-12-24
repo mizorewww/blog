@@ -26,18 +26,10 @@ type Site struct {
 	Title, Author, Description, URL, About, Repo, Email string
 	SameAs                                              []string
 	Redirects                                           []Redirect
-	Commit                                              string `json:"-"`
 }
 
 // Link points at the same page in another edition.
 type Link struct{ Lang, Path, Label string }
-
-// Dashboard holds build-time summary metrics for an edition's home page.
-type Dashboard struct {
-	PostCount, TagCount, Minutes int
-	WordsValue, WordsUnit        string
-	Span, Latest                 string
-}
 
 type Page struct {
 	Site                           Site
@@ -48,9 +40,8 @@ type Page struct {
 	Previous, Next                 *Post
 	Posts                          []*Post
 	Term                           *Term
-	TermKind, Stats                string
+	TermKind                       string
 	Categories, Tags               []*Term
-	Dashboard                      *Dashboard
 	Switch                         *Link
 	Alternates                     []Link
 }

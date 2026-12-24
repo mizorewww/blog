@@ -187,7 +187,7 @@ serif:
 			break serif // mono or sans inside a serif block
 		case e.tag == "figcaption" && (parent(i).is("data") || parent(i).is("chart") || parent(i).is("stats") || parent(i).is("echart") || parent(i).is("diagram") || parent(i).is("plotfig") || parent(i).is("video") || parent(i).is("frames") || parent(i).is("cases") || parent(i).is("trace") || parent(i).is("widget")) || e.is("cards-title"):
 			return serif600
-		case e.tag == "h1" && within("article-header") || e.tag == "h2" && within("post-summary"):
+		case e.tag == "h1" && within("article-header") || (e.tag == "h2" || e.tag == "h3") && within("post-row"):
 			return serif500
 		case (e.tag == "h2" || e.tag == "h3") && within("prose"):
 			return serif600
@@ -206,7 +206,7 @@ serif:
 			e.tag == "tr" && e.is("mark") && within("data"),
 			e.is("dl"),
 			e.tag == "b" && (parent(i).is("stats-group") || within("ticker")),
-			e.tag == "dd" && (within("kpi") && !e.is("s") || within("ledger-kpis")),
+			e.tag == "dd" && within("kpi") && !e.is("s"),
 			e.is("b") && within("sketch"),
 			e.is("case-q"),
 			e.is("anki-title"),

@@ -27,7 +27,7 @@ tags:
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
 | `title` | 是 | 页面 h1；正文里不要再写 `# 标题` |
-| `description` | 是 | 首页列表、RSS 和 meta description 里的摘要 |
+| `description` | 是 | 文章页导语和搜索引擎摘要，首页只列日期与标题 |
 | `date` | 是 | 发布日期 `YYYY-MM-DD` |
 | `updated` | 否 | 实质修改日期，不早于 `date` |
 | `tag` | 否 | 分类，只有一个，生成 `/categories/<名字>/` |

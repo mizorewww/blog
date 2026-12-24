@@ -17,7 +17,7 @@
 <div class="about-title"><h1>{{if .UI.Title}}{{.UI.Title}}{{else}}{{.Site.Title}}{{end}}</h1>{{if .UI.AboutHandle}}<span class="about-handle">{{.UI.AboutHandle}}</span>{{end}}</div>
 <p class="dek">{{.UI.BioPrefix}}<a href="https://www.shiep.edu.cn">{{.UI.BioLink}}</a>{{.UI.BioSuffix}}</p>
 </div>
-<i class="rule" aria-hidden="true"></i>
+
 </header>
 <section class="about-section" aria-labelledby="s-elsewhere">
 <h2 id="s-elsewhere">{{.UI.Elsewhere}}</h2>
@@ -29,7 +29,7 @@
 <dt><svg class="about-icon" aria-hidden="true"><use href="#i-rss"/></svg>RSS</dt>
 <dd><a href="{{local .Lang.Base}}/feed.xml">{{bare .Site.URL}}{{.Lang.Base}}/feed.xml</a></dd>
 </dl>
-<i class="rule" aria-hidden="true"></i>
+
 </section>
 <section class="about-section" aria-labelledby="s-contact">
 <h2 id="s-contact">{{.UI.Contact}}</h2>
@@ -63,7 +63,7 @@ SmGEqNwqTdLCFAEA93sWc4Uh70OaNkrgySs5HkEFhZMWNi9yYDIFGEpDLgY=
 </div>
 </dd>
 </dl>
-<i class="rule" aria-hidden="true"></i>
+
 </section>
 <section class="about-section" aria-labelledby="s-support">
 <h2 id="s-support">{{.UI.Support}}</h2>
@@ -77,7 +77,7 @@ SmGEqNwqTdLCFAEA93sWc4Uh70OaNkrgySs5HkEFhZMWNi9yYDIFGEpDLgY=
 <div class="about-actions"><button class="textbtn" type="button" data-copy="evm"><span class="c-idle">{{.UI.CopyAddr}}</span><span class="c-done">{{.UI.Copied}}</span></button></div>
 </dd>
 </dl>
-<i class="rule" aria-hidden="true"></i>
+
 </section>
 </section>
 {{end}}

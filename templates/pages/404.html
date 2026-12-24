@@ -1,1 +1,3 @@
-{{define "main"}}<section class="article"><p class="eyebrow">404 / NOT FOUND</p><h1>{{.UI.NotFound}}</h1><p class="dek">{{.UI.NotFoundDek}}</p><a href="{{local .Lang.Base}}/">{{.UI.BackHome}}</a></section>{{end}}
+{{define "main"}}
+<section class="page-head"><h1>404</h1><p>{{.UI.NotFoundTitle}}</p><a href="{{local .Lang.Base}}/">{{.UI.BackHome}}</a></section>
+{{end}}

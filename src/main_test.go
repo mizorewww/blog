@@ -172,12 +172,12 @@ func TestBuild(t *testing.T) {
 	if !strings.Contains(string(home), `matches(".theme")`) || strings.Contains(string(home), "tradingview") || strings.Contains(string(home), `querySelector(".toc")`) || strings.Contains(string(home), "[data-copy]") {
 		t.Fatal("the home page needs the base script only")
 	}
-	if strings.Contains(string(home), `class="intro"`) || !strings.Contains(string(home), `class="ledger"`) || !strings.Contains(string(home), "<title>雨夹雪</title>") || !strings.Contains(string(home), "2026.09–2026.10") {
-		t.Fatal("the home page must display its edition title and editorial dashboard without intro tagline")
+	if strings.Contains(string(home), `class="intro"`) || strings.Contains(string(home), `class="ledger"`) || !strings.Contains(string(home), "<title>雨夹雪</title>") || !strings.Contains(string(home), `<h2 class="year">2026</h2>`) {
+		t.Fatal("the home page must display its edition title and a chronological index without an intro or dashboard")
 	}
 	enHome, _ := os.ReadFile("public/en/index.html")
-	if !strings.Contains(string(enHome), "<title>mizorewww</title>") || !strings.Contains(string(enHome), `content="Writing by mizorewww."`) || !strings.Contains(string(enHome), `class="ledger"`) {
-		t.Fatal("the English home page must use its own brand title, description and dashboard")
+	if !strings.Contains(string(enHome), "<title>mizorewww</title>") || !strings.Contains(string(enHome), `content="Writing by mizorewww."`) || !strings.Contains(string(enHome), `<time datetime="2026-10-02">10.02</time>`) {
+		t.Fatal("the English home page must use its own brand title, description and dated index")
 	}
 	aboutZH, _ := os.ReadFile("public/about/index.html")
 	for _, want := range []string{`aria-current="page">关于</a>`, "上海电力大学", "https://www.shiep.edu.cn", "github.com/mizorewww", "x.com/mizorewww", "/notes/feed.xml", "t.me/aac6fef", "https://t.me/+skT95sLJe9xhZDc1", "aac6fef@gmail.com", "www@mizore.blog", "57D7 F6DD 93E5 F4B6 F0FD 8C2B 0161 BB7D 23FB 7918", "BEGIN PGP PUBLIC KEY BLOCK", "https://buymeacoffee.com/mizorewww", "0xea169FFfF00034DB719107A2d7F02C427E8BBaE3", `"[data-copy]"`, `"ProfilePage"`} {
@@ -195,7 +195,7 @@ func TestBuild(t *testing.T) {
 	if !strings.Contains(string(alpha), `querySelector(".toc")`) {
 		t.Fatal("a post with headings needs the table of contents script")
 	}
-	for _, want := range []string{`href="/notes/categories/%e6%8a%80%e6%9c%af/"`, `href="/notes/tags/nextjs/">#Next.js`, `hreflang="en" href="https://example.com/notes/en/posts/alpha/"`, `class="anchor" href="#第一节"`, `rel="license"`, `class="progress"`, "© 2026 "} {
+	for _, want := range []string{`href="/notes/categories/%e6%8a%80%e6%9c%af/"`, `href="/notes/tags/nextjs/">#Next.js`, `hreflang="en" href="https://example.com/notes/en/posts/alpha/"`, `class="anchor" href="#第一节"`, `rel="license"`, `class="progress"`} {
 		if !strings.Contains(string(alpha), want) {
 			t.Fatalf("post lacks %s", want)
 		}

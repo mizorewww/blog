@@ -24,12 +24,3 @@ func gitHistory(path string) []Commit {
 	}
 	return commits
 }
-
-// gitHead is the commit being built, shown in the footer.
-func gitHead() string {
-	out, err := exec.Command("git", "rev-parse", "HEAD").Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
-}
