@@ -219,6 +219,14 @@ serif:
 
 var skippedText = []string{"head", "style", "script", "noscript", "svg", "math", "template"}
 
+func addGlyphs(chars map[rune]bool, value []byte) {
+	for _, r := range string(value) {
+		if r > ' ' {
+			chars[r] = true
+		}
+	}
+}
+
 // pageText collects the characters of each face, split into the first
 // screen and the rest of the page.
 func pageText(page string) (first, rest [5]map[rune]bool) {
@@ -238,16 +246,16 @@ func pageText(page string) (first, rest [5]map[rune]bool) {
 			for hasAttr {
 				var key, value []byte
 				key, value, hasAttr = z.TagAttr()
-				if string(key) == "class" {
+				switch string(key) {
+				case "class":
 					e.class = strings.Fields(string(value))
-				}
-				// A plot's hover text is shown in the page's sans (style.css .plot-tip).
-				if string(key) == "data-t" {
-					for _, r := range string(value) {
-						if r > ' ' {
-							rest[sans400][r] = true
-						}
-					}
+				case "placeholder":
+					// Missing even one glyph would fetch the whole search
+					// snippet font before the reader types anything.
+					addGlyphs(first[sans400], value)
+				case "data-t":
+					// A plot's hover text uses the page's sans (.plot-tip).
+					addGlyphs(rest[sans400], value)
 				}
 			}
 			switch e.tag {
