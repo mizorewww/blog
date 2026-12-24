@@ -1,5 +1,8 @@
 ---
 title: "当 AI 走进组织：从单兵能力到协同边界的经济学"
+subtitle: "人何以能群？曰：分。"
+subtitle_source: "荀况《荀子·王制》"
+subtitle_url: "https://zh.wikisource.org/zh-hans/%E8%8D%80%E5%AD%90/%E7%8E%8B%E5%88%B6%E7%AF%87"
 description: "单模型在各类测试中已经追上甚至超过人类专家，为什么宏观就业和企业结构依然变化不大？本文梳理 Google DeepMind《Organizing Intelligence》的组织经济学模型，从单兵胜任力与多智能体协同力两条主线出发，依次推导四个阶段的演进逻辑，并讨论理论假设之外的六道现实摩擦。"
 date: 2026-11-19
 updated: 2026-11-26

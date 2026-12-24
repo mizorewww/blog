@@ -1,5 +1,8 @@
 ---
 title: "When AI Enters the Firm: The Economics of Individual Competence and Coordination Boundaries"
+subtitle: "Who will bell the Cat?"
+subtitle_source: "Aesop, Belling the Cat"
+subtitle_url: "https://read.gov/aesop/003.html"
 description: "Why have aggregate employment and firm structure changed so little when single models already match or beat human experts on benchmarks? This post walks through the organizational economics model in Google DeepMind's Organizing Intelligence, tracing how individual competence and multi-agent coordination shape four distinct stages of economic evolution—along with six real-world frictions the model leaves out."
 date: 2026-11-19
 updated: 2026-11-26
