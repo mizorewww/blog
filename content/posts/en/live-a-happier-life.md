@@ -1,5 +1,8 @@
 ---
 title: "How to Live a Happier Life"
+subtitle: "I’m Nobody! Who are you?"
+subtitle_source: "Emily Dickinson, I’m Nobody! Who are you?"
+subtitle_url: "https://poets.org/poem/im-nobody-who-are-you-260"
 description: "Obsessing over rankings and resigning yourself to 'lying flat' stem from the same cause: treating an external leaderboard as the sole standard of self-worth. Drawing on psychology and sociology research, this post outlines a practical five-step path: see why single leaderboards fail, diversify your internal standards, rebuild agency through small daily actions, reach out to people and weak ties, and salvage reusable parts from failures before focusing deeply on what works."
 date: 2026-11-16
 updated: 2026-11-26
