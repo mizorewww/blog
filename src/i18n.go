@@ -26,7 +26,7 @@ type UI struct {
 	Title, Description, Skip, Nav, Resume, Tags, Search, Categories, Read, Updated, TOC           string
 	Previous, Next, Adjacent, Elsewhere, Theme, Top, Empty, BackHome                              string
 	Category, Tag, TagsTitle, SearchLabel, SearchFound, SearchNone, SearchError, SearchNoJS, Copy string
-	Name, ResumeDesc, School, Degree, Print                                                       string
+	Name, ResumeDesc, School, SchoolShort, Degree, Print                                          string
 	Fields                                                                                        []string
 	ResumeTitle, Internship, Contributions, Personal, MyCommits                                   string
 	Contact, Group, EmailLabel, ShowKey, HideKey, CopyKey, DownloadKey                            string
@@ -80,7 +80,7 @@ var languages = []Lang{
 		Internship: "软件工程实习", Contributions: "开源贡献", Personal: "个人项目", MyCommits: "我的提交",
 		Fields:  []string{"Rust", "Swift", "GPUI", "Apple Silicon", "MLX", "Core ML", "本地推理", "桌面应用"},
 		Contact: "联系", Group: "群组", EmailLabel: "邮箱",
-		ShowKey: "查看公钥", HideKey: "收起公钥", CopyKey: "复制公钥", DownloadKey: "下载公钥",
+		ShowKey: "查看", HideKey: "收起", CopyKey: "复制", DownloadKey: "下载",
 		Support: "赞赏", EVMHint: "BSC · ETH · ARB · POL 等 EVM 链", CopyAddr: "复制地址",
 		Copied: "已复制", CopyFailed: "复制失败", ListSep: "、",
 		History: "修改记录", Source: "源文件", License: "许可",
@@ -97,12 +97,12 @@ var languages = []Lang{
 		Empty: "No posts yet.", BackHome: "← Home",
 		Category: "Category", Tag: "Tag", TagsTitle: "Categories & tags",
 		SearchLabel: "Titles, text, tags", SearchFound: "%d found", SearchNone: "Nothing found", SearchError: "Search unavailable. Press Enter to retry.", SearchNoJS: "Search requires JavaScript.", Copy: "copy",
-		Citation: citationLabels, Name: englishName, Resume: "About", ResumeTitle: "About & Resume", School: "Shanghai University of Electric Power", Degree: "First‑year undergraduate", Print: "Print",
+		Citation: citationLabels, Name: englishName, Resume: "About", ResumeTitle: "About & Resume", School: "Shanghai University of Electric Power", SchoolShort: "SHIEP", Degree: "First‑year undergraduate", Print: "Print",
 		ResumeDesc: "Zexuan Gao (mizorewww), undergraduate at Shanghai University of Electric Power and former software engineering intern at PrismShadow. Open source projects, contributions and contact details.",
-		Internship: "Software engineering internship", Contributions: "Contributions", Personal: "My projects", MyCommits: "My commits",
+		Internship: "Software intern", Contributions: "Contributions", Personal: "My projects", MyCommits: "My commits",
 		Fields:  []string{"Rust", "Swift", "GPUI", "Apple Silicon", "MLX", "Core ML", "Local inference", "Desktop apps"},
 		Contact: "Contact", Group: "Group", EmailLabel: "Email",
-		ShowKey: "Show key", HideKey: "Hide key", CopyKey: "Copy key", DownloadKey: "Download key",
+		ShowKey: "Show", HideKey: "Hide", CopyKey: "Copy", DownloadKey: "Download",
 		Support: "Support", EVMHint: "BSC · ETH · ARB · POL and other EVM chains", CopyAddr: "Copy address",
 		Copied: "Copied", CopyFailed: "failed", ListSep: ", ",
 		History: "History", Source: "Source", License: "License",

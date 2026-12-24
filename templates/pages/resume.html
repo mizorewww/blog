@@ -2,7 +2,7 @@
 <article class="resume" data-done="{{.UI.Copied}}" data-error="{{.UI.CopyFailed}}">
 <header class="about-head">
 <h1>{{.UI.Name}} <span>a.k.a. {{.UI.Title}}</span></h1>
-<p><a href="https://www.shiep.edu.cn">{{.UI.School}}</a> · {{.UI.Degree}}</p>
+<p><a href="https://www.shiep.edu.cn" aria-label="{{.UI.School}}"><span>{{.UI.School}}</span>{{with .UI.SchoolShort}}<abbr>{{.}}</abbr>{{end}}</a> · {{.UI.Degree}}</p>
 <p>PrismShadow · {{.UI.Internship}}</p>
 <div class="about-links" id="s-elsewhere">
 {{range .Site.SameAs}}{{if ne (profile .) "Telegram"}}<a href="{{.}}" rel="me">{{profile .}}</a>{{end}}{{end}}
@@ -16,7 +16,7 @@
 <thead><tr><th scope="col"><h2 id="contributions">{{.UI.Contributions}}</h2></th><th scope="col" class="commits">{{.UI.MyCommits}}</th><th scope="col" class="stars" lang="en">Stars</th></tr></thead>
 <tbody>{{range .Projects.Contributions}}
 <tr>
-<th scope="row"><a href="https://github.com/{{.Repo}}"><span class="owner">{{.Owner}}<span>/</span></span>{{.Name}}</a></th>
+<th scope="row"><a href="https://github.com/{{.Repo}}" aria-label="{{.Repo}}"><span class="owner">{{.Owner}}<span>/</span></span>{{.Name}}</a></th>
 <td><a href="https://github.com/{{.Repo}}/commits/?author={{$.Site.Author}}">{{count .Commits}}</a></td>
 {{template "stars" .}}
 </tr>{{end}}</tbody>
@@ -41,13 +41,13 @@
 <dd><a href="https://t.me/aac6fef" rel="me">@aac6fef</a><a href="https://t.me/+skT95sLJe9xhZDc1">{{.UI.Group}}</a></dd>
 <dt>RSS</dt>
 <dd><a href="{{local .Lang.Base}}/feed.xml">Blog</a><a href="{{local .Lang.Base}}/notes/feed.xml">{{.UI.Notes}}</a></dd>
-<dt>PGP</dt>
+<dt id="pgp-label">PGP</dt>
 <dd>
 <span class="about-mono">57D7 F6DD 93E5 F4B6 F0FD 8C2B 0161 BB7D 23FB 7918</span>
 <div class="about-actions">
-<details class="pgp-toggle"><summary><span class="s-show">{{.UI.ShowKey}}</span><span class="s-hide">{{.UI.HideKey}}</span></summary><pre class="pgp-key" id="pgp">{{.PublicKey}}</pre></details>
-<button class="textbtn" type="button" data-copy="pgp" aria-live="polite">{{.UI.CopyKey}}</button>
-<a href="{{local "/pgp.asc"}}" download>{{.UI.DownloadKey}}</a>
+<details class="pgp-toggle"><summary aria-describedby="pgp-label"><span class="s-show">{{.UI.ShowKey}}</span><span class="s-hide">{{.UI.HideKey}}</span></summary><pre class="pgp-key" id="pgp">{{.PublicKey}}</pre></details>
+<button class="textbtn" type="button" data-copy="pgp" aria-describedby="pgp-label" aria-live="polite">{{.UI.CopyKey}}</button>
+<a href="{{local "/pgp.asc"}}" aria-describedby="pgp-label" download>{{.UI.DownloadKey}}</a>
 </div>
 </dd>
 <dt id="s-support">{{.UI.Support}}</dt>

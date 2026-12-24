@@ -56,8 +56,10 @@ h1,.post-row :is(h2,h3),.prose h2,.prose h3,.post-pagination a{font-family:var(-
 .resume h1 span{font-size:19px;white-space:nowrap;color:var(--muted);margin-left:6px}
 .resume h2{font-size:20px;font-family:var(--serif);font-weight:500;line-height:1.5}
 .about-head p{margin:0;text-wrap:balance}
+.about-head abbr{display:none}
 .about-links,.about-dl dd,.about-actions{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 18px}
 .about-links{margin-top:14px;font-size:15px}
+.about-links :is(a,button){padding:5px;margin:-5px}
 .about-links a,.about-dl a,.textbtn,.pgp-toggle summary{color:var(--accent)}
 .textbtn{padding:0;border:0;background:none;cursor:pointer}
 .resume :is(a,.textbtn,summary):hover{color:var(--ink);text-decoration:underline;text-decoration-color:var(--secondary);text-underline-offset:4px}
@@ -73,6 +75,7 @@ h1,.post-row :is(h2,h3),.prose h2,.prose h3,.post-pagination a{font-family:var(-
 .projects td{text-align:right;font-family:var(--mono);font-weight:500;font-size:18px;white-space:nowrap;color:var(--accent)}
 .projects td:last-child{color:var(--ink)}
 .projects td a{display:inline-block;min-width:28px}
+.projects tbody tr:is(:hover,:focus-within){background:var(--wash)}
 .about-dl{display:grid;grid-template-columns:105px minmax(0,1fr);gap:9px 12px;margin:16px 0 0;font-size:15px}
 .about-dl dt{color:var(--muted)}
 .about-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
@@ -104,15 +107,13 @@ h1,.post-row :is(h2,h3),.prose h2,.prose h3,.post-pagination a{font-family:var(-
 .about-mono{font-size:12px}
 }
 @media screen and (max-width:500px){
-.projects .owner{display:block;font-size:12px;line-height:1.4}
-.projects .owner span{display:none}
-.projects tbody :is(th,td){vertical-align:middle}
+.projects .owner,.about-head a:has(abbr)>span{display:none}
+.about-head abbr{display:inline}
 .projects .commits,.projects .stars{width:76px}
 }
 @media screen and (max-width:360px){
 .about-links{gap:4px 10px;font-size:13px}
 .projects .commits{width:72px}
-.projects .stars{width:66px}
 .projects td{font-size:16px}
 .projects tbody th{font-size:14px}
 }
