@@ -28,7 +28,10 @@ type UI struct {
 	Category, Tag, TagsTitle, SearchLabel, SearchFound, SearchNone, SearchError, SearchNoJS, Copy string
 	Name, ResumeDesc, School, Degree, Print                                                       string
 	Fields                                                                                        []string
-	Interests, SelectedWork, Article, Code, Model, Glance, Rime, Gdirect                          string
+	ResumeTitle, Bio, Experience, Role, Harness, Latency, HistoryRead                             string
+	OpenSource, AuthorRole, Contributor, Laya, Rayon, GPUI, Skills                                string
+	Contact, Group, JoinGroup, EmailLabel, ShowKey, HideKey, CopyKey, DownloadKey                 string
+	Support, CoffeeLabel, EVMHint, CopyAddr                                                       string
 	Copied, CopyFailed, ListSep                                                                   string
 	History, Source, License, LicenseText                                                         string
 	Switch, SwitchLang                                                                            string
@@ -73,12 +76,20 @@ var languages = []Lang{
 		Empty: "暂无文章。", BackHome: "← 回到首页",
 		Category: "分类", Tag: "标签", TagsTitle: "分类与标签",
 		SearchLabel: "标题、正文、标签", SearchFound: "找到 %d 篇", SearchNone: "没有找到结果", SearchError: "搜索暂不可用，请按回车重试。", SearchNoJS: "搜索需要开启 JavaScript。", Copy: "复制",
-		Citation: citationLabels, Name: "高泽轩", Resume: "简历", ResumeDesc: "高泽轩（雨夹雪，mizorewww），上海电力大学本科生。研究视觉定位、置信度校准和语言模型蒸馏。", School: "上海电力大学", Degree: "本科生", Print: "打印 / PDF",
-		Interests: "研究方向", Fields: []string{"视觉定位", "置信度校准", "语言模型蒸馏"}, SelectedWork: "代表工作", Article: "文章", Code: "代码", Model: "模型",
-		Glance:  "参与训练基于 Qwen3.5-4B 的视觉模型。一次前向计算定位多个目标，分别估计目标是否存在、框是否准确。",
-		Rime:    "从 Qwen3-14B-Base 离线蒸馏词频和 11.4 MiB 语法模型，输入时只需查表。",
-		Gdirect: "用 Rust 实现 Google Drive 命令行工具，支持文件传输、挂载和自动切换端点。",
-		Copied:  "已复制", CopyFailed: "复制失败", ListSep: "、",
+		Citation: citationLabels, Name: "高泽轩", Resume: "关于我", ResumeTitle: "关于我与简历", School: "上海电力大学", Degree: "本科一年级", Print: "打印简历 / PDF",
+		ResumeDesc: "高泽轩（雨夹雪，mizorewww），上海电力大学本科生。做 AI 产品和开发工具，曾在 PrismShadow 参与 PenguinHarness 开发，是 Laya-MLX、Laya-CoreML 和 Rayon 的作者。",
+		Bio:        "我做 AI 产品和开发工具。初中时，我独立做过一款 SaaS，从写代码、管服务器到向用户收费，都自己来。这里写我做软件时遇到的问题，也写生活。",
+		Experience: "实习", Role: "软件工程实习生", Harness: "我负责设计 Agent 对话、工具调用和任务管理界面，也为企业客户独立开发了招聘 Agent。",
+		Latency: "在 5,000 个会话的测试中，我把会话列表的首次加载时间从 33 秒降到 1.4 秒。", HistoryRead: "在 30,000 步模拟任务中，服务端重复读取历史记录从 16 秒降到约 50 毫秒。",
+		OpenSource: "开源", AuthorRole: "作者", Contributor: "核心贡献者",
+		Laya:   "把 Laya 决策模型移植到 Apple Silicon，支持本地推理、批处理和 MCP。在 M3 Max 的短输入测试中，使用神经网络引擎的端到端延迟为 4.98 毫秒。",
+		Rayon:  "我把管理服务器时常用的 SSH 终端、文件传输、远程编辑和资源监控做进了一个原生 macOS 应用。监控无需在服务器上另装程序。",
+		GPUI:   "参与文本编辑器、交互组件和无障碍功能开发。在一次编辑器重绘测试中，语法高亮提速 39.2 倍，堆分配从 513 次降到 1 次。",
+		Skills: "技术", Fields: []string{"Rust", "Python", "TypeScript", "Swift", "React", "GPUI", "MLX", "Core ML", "MCP", "Linux"},
+		Contact: "联系", Group: "群组", JoinGroup: "加入 Telegram 群组", EmailLabel: "邮箱",
+		ShowKey: "查看公钥", HideKey: "收起公钥", CopyKey: "复制公钥", DownloadKey: "下载公钥",
+		Support: "赞赏", CoffeeLabel: "咖啡", EVMHint: "BSC · ETH · ARB · POL 等 EVM 链", CopyAddr: "复制地址",
+		Copied: "已复制", CopyFailed: "复制失败", ListSep: "、",
 		History: "修改记录", Source: "源文件", License: "许可",
 		LicenseText: "除另有说明，采用 ",
 		Switch:      "EN", SwitchLang: "en",
@@ -93,12 +104,20 @@ var languages = []Lang{
 		Empty: "No posts yet.", BackHome: "← Home",
 		Category: "Category", Tag: "Tag", TagsTitle: "Categories & tags",
 		SearchLabel: "Titles, text, tags", SearchFound: "%d found", SearchNone: "Nothing found", SearchError: "Search unavailable. Press Enter to retry.", SearchNoJS: "Search requires JavaScript.", Copy: "copy",
-		Citation: citationLabels, Name: englishName, Resume: "Resume", ResumeDesc: "Zexuan Gao (mizorewww), undergraduate at Shanghai University of Electric Power. Visual grounding, confidence calibration and language model distillation.", School: "Shanghai University of Electric Power", Degree: "Undergraduate", Print: "Print / PDF",
-		Interests: "Research interests", Fields: []string{"Visual grounding", "confidence calibration", "language model distillation"}, SelectedWork: "Selected work", Article: "Article", Code: "Code", Model: "Model",
-		Glance:  "Helped train a vision model based on Qwen3.5-4B. It answers several grounding queries in one forward pass, estimating target presence and box accuracy separately.",
-		Rime:    "Distilled word frequencies and an 11.4 MiB grammar model from Qwen3-14B-Base for the Rime input method. Typing requires only table lookups.",
-		Gdirect: "Built a Rust command-line client for browsing, transferring and mounting Google Drive files with automatic endpoint failover.",
-		Copied:  "Copied", CopyFailed: "failed", ListSep: ", ",
+		Citation: citationLabels, Name: englishName, Resume: "About", ResumeTitle: "About & Resume", School: "Shanghai University of Electric Power", Degree: "First-year undergraduate", Print: "Print resume / PDF",
+		ResumeDesc: "Zexuan Gao (mizorewww), undergraduate at Shanghai University of Electric Power. Former software engineering intern at PrismShadow and author of Laya-MLX, Laya-CoreML and Rayon.",
+		Bio:        "I build AI products and developer tools. In middle school I ran a SaaS business on my own, from writing the code and managing servers to billing customers. I write here about software and life.",
+		Experience: "Experience", Role: "Software engineering intern", Harness: "I designed the interfaces for agent conversations, tool calls and task management. I also built a recruiting agent for an enterprise client.",
+		Latency: "I cut initial load time for a list of 5,000 sessions from 33 to 1.4 seconds.", HistoryRead: "On a simulated 30,000-step task, I cut repeat reads of task history on the server from 16 seconds to about 50 ms.",
+		OpenSource: "Open source", AuthorRole: "Author", Contributor: "Core contributor",
+		Laya:   "I ported the Laya decision model to Apple Silicon for local inference, batch processing and MCP. Short inputs took 4.98 ms end to end on the M3 Max Neural Engine.",
+		Rayon:  "A native macOS app that brings together the tools I use to manage servers. It includes an SSH terminal, file transfers, remote editing and live monitoring without a remote monitoring agent.",
+		GPUI:   "I worked on the text editor, UI components and accessibility. In an editor redraw benchmark, I sped up syntax highlighting 39.2× and reduced heap allocations from 513 to one.",
+		Skills: "Tools", Fields: []string{"Rust", "Python", "TypeScript", "Swift", "React", "GPUI", "MLX", "Core ML", "MCP", "Linux"},
+		Contact: "Contact", Group: "Group", JoinGroup: "Join my Telegram group", EmailLabel: "Email",
+		ShowKey: "Show key", HideKey: "Hide key", CopyKey: "Copy key", DownloadKey: "Download key",
+		Support: "Support", CoffeeLabel: "Coffee", EVMHint: "BSC · ETH · ARB · POL and other EVM chains", CopyAddr: "Copy address",
+		Copied: "Copied", CopyFailed: "failed", ListSep: ", ",
 		History: "History", Source: "Source", License: "License",
 		LicenseText: "Unless otherwise noted, ",
 		Switch:      "中文", SwitchLang: "zh-CN",

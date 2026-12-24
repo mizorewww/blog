@@ -37,7 +37,7 @@ type Link struct{ Lang, Path, Label string }
 type Page struct {
 	Older, Newer                   string
 	BibTeX                         string
-	Work                           []Work
+	PublicKey                      string
 	Site                           Site
 	Lang                           *Lang
 	UI                             UI

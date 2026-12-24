@@ -188,6 +188,17 @@ func TestBuild(t *testing.T) {
 				t.Errorf("resume %s missing %q", tc.base, s)
 			}
 		}
+		for _, s := range []string{
+			"PrismShadow", "penguin-harness/pull/2382", "penguin-harness/pull/2398",
+			"laya-mlx", "laya-coreml", "mizorewww/Rayon", "gpui-kit/pull/4399",
+			"t.me/+skT95sLJe9xhZDc1", "mailto:aac6fef@gmail.com", "buymeacoffee.com/mizorewww",
+			`id="pgp">-----BEGIN PGP PUBLIC KEY BLOCK-----`, `href="/notes/pgp.asc"`,
+			`data-copy="evm"`, `data-copy="pgp"`, `id="s-contact"`, `id="s-support"`,
+		} {
+			if !strings.Contains(string(resume), s) {
+				t.Errorf("combined profile %s missing %q", tc.base, s)
+			}
+		}
 		old, _ := os.ReadFile("public/" + tc.base + "about/index.html")
 		if strings.Contains(string(old), tc.name) || !strings.Contains(string(old), "0; url=https://example.com/notes/"+tc.base+"resume/") {
 			t.Errorf("missing about redirect: %s", old)

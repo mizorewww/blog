@@ -19,6 +19,7 @@ var fontRules = []string{
 	`.term-list span,.term-cloud span { font-family:var(--mono) }`,
 	`.resume h2 { font-weight:400 }`,
 	`.resume h3 { font-family:var(--serif); font-weight:500 }`,
+	`.about-mono,.pgp-key { font-family:var(--mono) }`,
 	`.year,.post-row time { font-family:var(--mono); font-weight:400 }`,
 	`.post-row :is(h2,h3) { font-weight:500 }`,
 	`.tags { font-family:var(--mono) }`,

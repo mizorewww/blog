@@ -54,26 +54,81 @@ h1,.post-row :is(h2,h3),.prose h2,.prose h3,.post-pagination a{font-family:var(-
 .page-head h1{font-size:32px;line-height:1.4;margin:0 0 10px;letter-spacing:-.5px}
 .page-head .eyebrow{margin:0 0 12px}
 :is(.page-head,.eyebrow) a{color:var(--accent)}
-.resume{max-width:704px;line-height:1.8;color:var(--body)}
-.resume h1{font-size:36px;margin:0;line-height:1.4;color:var(--ink)}
-.resume h1 span{font-size:19px;white-space:nowrap;color:var(--muted)}
-.resume h2{font-size:14px;font-weight:400;color:var(--accent);margin:36px 0 6px}
-.resume h3{font-family:var(--serif);font-weight:500;font-size:20px;color:var(--ink);margin:0}
-.resume p{margin:6px 0;text-wrap:pretty}
-.contacts,.work-links{display:flex;flex-wrap:wrap;gap:2px 18px;font-size:14px;color:var(--accent)}
-.contacts{margin-top:12px}
-.textbtn{padding:0;border:0;background:none;color:inherit;cursor:pointer}
-.textbtn:hover,.resume a:hover{text-decoration:underline;text-underline-offset:4px}
-.work+.work{margin-top:22px}
+.resume{color:var(--body);font-size:16px;line-height:1.8}
+.about-head,.about-section{display:grid;grid-template-columns:128px minmax(0,1fr);column-gap:28px;position:relative}
+.about-head{align-items:start;padding-bottom:30px}
+.about-avatar{border-radius:50%;margin-top:5px}
+.resume h1{font-size:35px;margin:0;line-height:1.4;color:var(--ink)}
+.resume h1 span{font-size:19px;white-space:nowrap;color:var(--muted);margin-left:5px}
+.resume h2{font-size:14px;font-weight:400;color:var(--accent);margin:0;line-height:2.2}
+.resume h3{font-family:var(--serif);font-weight:500;font-size:20px;color:var(--ink);margin:0;line-height:1.6}
+.resume h3 span{display:inline-block;font-size:14px;margin-left:8px;color:var(--muted)}
+.resume p{margin:5px 0 0;text-wrap:pretty}
+.resume .school{margin-top:4px;color:var(--muted);font-size:15px}
+.resume .bio{margin-top:16px}
+.about-links,.about-actions,.about-emails{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 16px}
+.about-links{margin-top:16px;font-size:14px}
+.about-links a,.about-dl dt{display:inline-flex;gap:6px;align-items:center}
+.about-section{padding:28px 0}
+.about-section:last-child{padding-bottom:0}
+.resume a,.textbtn,.pgp-toggle summary{color:var(--accent)}
+.resume :is(h3,.school) a{color:inherit}
+.resume h3 a,.textbtn,.pgp-toggle summary,.resume a:hover{text-decoration:underline;text-decoration-color:var(--primary);text-decoration-thickness:1px;text-underline-offset:4px}
+.resume :is(a,.textbtn,summary):hover{color:var(--ink);text-decoration-color:var(--secondary)}
+.textbtn{padding:0;border:0;background:none;cursor:pointer}
+.experience h3:not(:first-child){margin-top:20px}
+.pr{font-size:.88em;white-space:nowrap}
+.resume .skills{margin:0;line-height:2;font-size:15px}
+.about-sprite{position:absolute;width:0;height:0;overflow:hidden}
+.about-icon{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.about-dl{display:grid;grid-template-columns:105px minmax(0,1fr);gap:12px 18px;margin:0;font-size:15px;line-height:1.8}
+.about-dl dt{align-self:start;color:var(--muted)}
+.about-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.about-emails{column-gap:10px}
+.sep{color:var(--faint)}
+.about-mono,.pgp-key{font-family:var(--mono);font-size:13px}
+.about-mono{display:block;line-height:2}
+.about-hint{display:block;color:var(--muted);font-size:13px}
+.about-actions{margin-top:4px;font-size:14px}
+.pgp-toggle{display:contents}
+.pgp-toggle summary{cursor:pointer;list-style:none}
+.pgp-toggle summary::-webkit-details-marker{display:none}
+.pgp-toggle[open] .s-show,.pgp-toggle:not([open]) .s-hide{display:none}
+.pgp-toggle::details-content{order:1;flex-basis:100%;min-width:0}
+.pgp-key{order:1;flex-basis:100%;min-width:0;max-width:100%;font-size:12px;line-height:1.7;overflow:auto;margin:8px 0 0;padding:12px;background:var(--wash)}
 .print-url{display:none}
+@media screen and (max-width:800px){
+.about-head,.about-section{grid-template-columns:100px minmax(0,1fr);column-gap:16px}
+}
+@media screen and (max-width:670px){
+.about-head,.about-section{display:block}
+.about-avatar{float:right;width:48px;height:48px;margin:0 0 6px 8px}
+.resume h1{font-size:28px}
+.resume h1 span{font-size:16px;margin-left:2px}
+.resume .school{font-size:14px}
+.resume h2{margin:0 0 12px}
+.resume h3{font-size:19px}
+.resume h3 span{margin-left:4px;font-size:13px}
+.about-links,.about-actions{gap:6px 14px}
+.about-head{padding-bottom:22px}
+.about-section{padding:22px 0}
+.about-dl{grid-template-columns:92px minmax(0,1fr);column-gap:8px;font-size:14px}
+.about-emails .sep{display:none}
+.about-mono{font-size:12px}
+}
 @media print{
 :root,:root[data-theme]{color-scheme:light;--paper:#fff;--ink:#111;--body:#222;--muted:#444;--accent:#243f59}
-body:has(.resume) :is(.site-header,.site-footer,.textbtn,.skip,[download]){display:none}
-.shell:has(.resume){width:100%;min-height:0;padding:14mm 16mm}
-.resume{font-size:11pt;line-height:1.5}
-.resume h2{margin-top:22px}
-.work{break-inside:avoid}
-.print-url{display:block;margin-top:28px;color:var(--muted);font-size:10pt}
+body:has(.resume) :is(.site-header,.site-footer,.skip,.about-avatar,.about-links,.about-section:has(.about-dl),.rule){display:none}
+.shell:has(.resume){width:100%;min-height:0;padding:12mm 15mm}
+.resume{font-size:10.5pt;line-height:1.55}
+.about-head{display:block;padding-bottom:15px}
+.about-section{grid-template-columns:100px minmax(0,1fr);gap:12px;padding:15px 0;border-top:1px solid #ccd7df}
+.resume h1{font-size:24pt}
+.resume h3{font-size:13pt}
+.resume h3 span,.resume .skills,.resume .school{font-size:10pt}
+.resume h3 a{text-decoration:none}
+.experience h3:not(:first-child){margin-top:12px}
+.print-url{display:block;margin-top:8px;font-size:10pt;color:var(--accent)}
 }
 .year,.post-row time{font-family:var(--mono);font-weight:400;font-variant-numeric:tabular-nums}
 .year{font-size:16px;color:var(--accent);margin:40px 0 14px}
@@ -645,7 +700,7 @@ mark{background:var(--sel);color:inherit}
 .paging [rel=prev]{margin-left:auto}
 /* Reserve the second line before the inline serif finishes decoding. */
 @media screen and (max-width:480px){
-.resume:lang(en) h1 span{display:block;margin-top:4px}
+.resume:lang(en) h1 span{display:block;margin:4px 0 0}
 }
 @media(max-width:420px){
 .site-header nav{gap:12px;font-size:13px}

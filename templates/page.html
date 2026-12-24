@@ -54,7 +54,7 @@
 <a href="{{local .Lang.Base}}/tags/">{{.UI.Tags}}</a>
 <a href="{{local .Lang.Base}}{{if or (eq .Kind "notes") (eq .Kind "note")}}/notes{{end}}/feed.xml">RSS</a>
 </nav>
-<nav aria-label="{{.UI.Elsewhere}}">{{range .Site.SameAs}}{{if or (and (ne $.Kind "resume") (eq (profile .) "GitHub")) (eq (profile .) "X")}}<a href="{{.}}" rel="me">{{profile .}}</a>{{end}}{{end}}{{if ne .Kind "resume"}}{{with .Site.Email}}<a href="mailto:{{.}}">Email</a>{{end}}{{end}}</nav>
+{{if ne .Kind "resume"}}<nav aria-label="{{.UI.Elsewhere}}">{{range .Site.SameAs}}{{if or (eq (profile .) "GitHub") (eq (profile .) "X")}}<a href="{{.}}" rel="me">{{profile .}}</a>{{end}}{{end}}{{with .Site.Email}}<a href="mailto:{{.}}">Email</a>{{end}}</nav>{{end}}
 </footer>
 </div>
 <script>{{script .}}</script>
