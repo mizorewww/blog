@@ -9,7 +9,9 @@ let fetching;
 const late = () => fetching ??= Promise.all([...document.fonts].filter(f => f.family.includes("Late")).map(f => f.load().catch(() => {}))).then(() => {
   const anchor = scrollY > 0 && document.elementFromPoint(innerWidth / 2, innerHeight / 2), top = anchor && anchor.getBoundingClientRect().top;
   root.classList.add("late");
-  if (anchor) scrollBy({ top: anchor.getBoundingClientRect().top - top, behavior: "instant" });
+  // A zero-distance scroll would cancel an in-progress jump to an anchor.
+  const shift = anchor && anchor.getBoundingClientRect().top - top;
+  if (shift) scrollBy({ top: shift, behavior: "instant" });
 });
 addEventListener("scroll", late, { once: true, passive: true });
 addEventListener("load", () => setTimeout(late, matchMedia("(min-width:901px)").matches ? 0 : 1500));
