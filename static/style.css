@@ -7,7 +7,8 @@
 /* CJK quotation marks take a full em, even in a contraction like I’m. */
 @font-face{font-family:"Latin Quotes";src:local("Georgia"),local("Times New Roman"),local("Liberation Serif"),local("Noto Serif");unicode-range:U+2018-201D}
 @font-face{font-family:"Latin Sans Quotes";src:local("Arial"),local("Liberation Sans"),local("Roboto"),local("Noto Sans");unicode-range:U+2018-201D}
-:root:lang(en){--serif:"Latin Quotes",var(--cjk-serif),serif;--sans-primary:"Latin Sans Quotes",var(--cjk)}
+/* Keep long titles at the same line count while the inline serif decodes. */
+:root:lang(en){--serif:"Latin Quotes",var(--cjk-serif),Georgia,"DejaVu Serif","Noto Serif",serif;--sans-primary:"Latin Sans Quotes",var(--cjk)}
 html{scroll-behavior:smooth}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 /* Fade the two snapshots in place, including back/forward navigation. */
@@ -150,7 +151,7 @@ mark{background:var(--sel);color:inherit}
 .term-cloud{display:flex;flex-wrap:wrap;gap:12px 24px;font-family:var(--mono);font-size:13px}
 .article{max-width:760px;margin:auto;padding:52px 28px 75px}
 .article-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin:16px 0 0;font-family:var(--mono);font-size:12px;line-height:1.75;color:var(--muted)}
-.bibtex-link{display:inline-block;margin-top:12px;font-size:14px;color:var(--accent)}
+.bibtex-link{display:block;width:fit-content;margin-top:12px;font-size:14px;line-height:1.5;color:var(--accent)}
 .bibtex-link:hover,.citation :is(a,.copy):hover{color:var(--ink)}
 /* A jump past the whole article needs its real height, not off-screen estimates. */
 html:has(#bibtex:target){scroll-behavior:auto}
