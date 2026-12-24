@@ -1,5 +1,8 @@
 ---
 title: "Putting Memoh Under the Knife: Specializing an Agent for Cheaper Telegram Group Chats"
+subtitle: "More matter with less art."
+subtitle_source: "William Shakespeare, Hamlet"
+subtitle_url: "https://www.folger.edu/explore/shakespeares-works/hamlet/read/2/2/"
 description: "Specializing the general-purpose agent framework Memoh into a Telegram group-chat bot—fewer LLM calls, smaller payloads, and 99.7% prompt-cache hit rates cut LLM costs by more than 80%."
 date: 2026-08-03
 tag: "Tech"

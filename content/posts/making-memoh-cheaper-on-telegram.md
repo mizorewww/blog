@@ -1,5 +1,8 @@
 ---
 title: "给 Memoh 动了一场省钱手术：Telegram 特化改造记录"
+subtitle: "多言数穷，不如守中。"
+subtitle_source: "老子《道德经》第五章"
+subtitle_url: "https://zh.wikisource.org/zh-hans/道德經_(王弼本)#五章"
 description: "把通用 agent 框架 Memoh 特化成 Telegram 群聊机器人：少调用、少读、多命中缓存，LLM 成本降到原来的五分之一以下。"
 date: 2026-08-03
 tag: "技术"
