@@ -57,7 +57,7 @@ func (b *builder) writeSearch(e *edition) error {
 	entries := slices.Concat(e.posts, e.notes)
 	slices.SortStableFunc(entries, func(a, b *Post) int { return strings.Compare(b.Date, a.Date) })
 	for _, p := range entries {
-		words := append([]string{p.Title, p.Description, p.Tag}, p.Tags...)
+		words := append([]string{p.Title, p.Subtitle, p.SubtitleSource, p.Description, p.Tag}, p.Tags...)
 		text := contentText(string(p.Content))
 		index[p.Path] = entry{strings.Join(words, " "), text}
 		corpus.WriteString(text)

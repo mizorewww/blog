@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	cjkfriendly "github.com/tats-u/goldmark-cjk-friendly/v2"
 	"github.com/yuin/goldmark"
@@ -28,14 +30,42 @@ type Heading struct {
 }
 
 type PostMetadata struct {
-	Title       string   `json:"title" yaml:"title"`
-	Description string   `json:"description" yaml:"description"`
-	Date        string   `json:"date" yaml:"date"`
-	Tag         string   `json:"tag,omitempty" yaml:"tag,omitempty"` // the category
-	Tags        []string `json:"tags,omitempty" yaml:"tags,omitempty"`
-	Updated     string   `json:"updated,omitempty" yaml:"updated,omitempty"`
-	Draft       bool     `json:"draft,omitempty" yaml:"draft,omitempty"`
-	Aliases     []string `json:"aliases,omitempty" yaml:"aliases,omitempty"`
+	Title          string   `json:"title" yaml:"title"`
+	Subtitle       string   `json:"subtitle,omitempty" yaml:"subtitle,omitempty"`
+	SubtitleSource string   `json:"subtitle_source,omitempty" yaml:"subtitle_source,omitempty"`
+	SubtitleURL    string   `json:"subtitle_url,omitempty" yaml:"subtitle_url,omitempty"`
+	Description    string   `json:"description" yaml:"description"`
+	Date           string   `json:"date" yaml:"date"`
+	Tag            string   `json:"tag,omitempty" yaml:"tag,omitempty"` // the category
+	Tags           []string `json:"tags,omitempty" yaml:"tags,omitempty"`
+	Updated        string   `json:"updated,omitempty" yaml:"updated,omitempty"`
+	Draft          bool     `json:"draft,omitempty" yaml:"draft,omitempty"`
+	Aliases        []string `json:"aliases,omitempty" yaml:"aliases,omitempty"`
+}
+
+// A quoted subtitle links to its source. An original line needs no attribution.
+func (m *PostMetadata) validateSubtitle() error {
+	m.Subtitle = strings.TrimSpace(m.Subtitle)
+	m.SubtitleSource = strings.TrimSpace(m.SubtitleSource)
+	m.SubtitleURL = strings.TrimSpace(m.SubtitleURL)
+	if strings.ContainsAny(m.Subtitle, "\n\r\u2028\u2029") || utf8.RuneCountInString(m.Subtitle) > 30 {
+		return fmt.Errorf("subtitle must fit on one line of at most 30 characters")
+	}
+	if m.SubtitleSource == "" && m.SubtitleURL == "" {
+		return nil
+	}
+	if m.Subtitle == "" || m.SubtitleSource == "" || m.SubtitleURL == "" {
+		return fmt.Errorf("a quotation requires subtitle, subtitle_source and subtitle_url together")
+	}
+	if strings.ContainsAny(m.SubtitleSource, "\n\r\u2028\u2029") {
+		return fmt.Errorf("subtitle_source must fit on one line")
+	}
+	u, err := url.Parse(m.SubtitleURL)
+	if err != nil || u.Hostname() == "" || u.User != nil ||
+		strings.IndexFunc(m.SubtitleURL, unicode.IsSpace) >= 0 || (u.Scheme != "https" && u.Scheme != "http") {
+		return fmt.Errorf("subtitle_url must be an absolute HTTP(S) URL")
+	}
+	return nil
 }
 
 type Post struct {
@@ -246,6 +276,9 @@ func readPost(name string) (Post, error) {
 	}
 	if strings.TrimSpace(p.Title) == "" || strings.TrimSpace(p.Description) == "" {
 		return p, fmt.Errorf("%s: title and description are required", name)
+	}
+	if err := p.validateSubtitle(); err != nil {
+		return p, fmt.Errorf("%s: %w", name, err)
 	}
 	if _, err := time.Parse(time.DateOnly, p.Date); err != nil {
 		return p, fmt.Errorf("%s: invalid date: %w", name, err)

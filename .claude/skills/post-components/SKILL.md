@@ -19,8 +19,9 @@ description: Reference for the Markdown components this blog framework supports 
 
 ```markdown
 ---
-title: "标题"
-description: "一句话摘要"
+title: "给旧笔记本装 Linux"
+subtitle: "合上盖子，风扇还在转。"
+description: "排查笔记本在 Linux 下合盖后无法休眠的原因。"
 date: 2026-10-24
 tag: "折腾"
 tags:
@@ -33,13 +34,18 @@ tags:
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
 | `title` | 是 | 页面 h1；正文里不要再写 `# 标题` |
-| `description` | 是 | 文章页导语和搜索引擎摘要，首页只列日期与标题 |
+| `subtitle` | 否 | 标题下只显示这一句副标题。中英文各限 30 个字符，含标点和空格，出处与网址另计 |
+| `subtitle_source` | 引文必填 | 作者和作品或演讲名。中文用 `作者《篇名》`，英文用 `Author, Title` |
+| `subtitle_url` | 引文必填 | 可公开核对原句的 HTTPS 原文链接，点击副标题即可访问 |
+| `description` | 是 | 供搜索引擎、分享预览和站内搜索使用的摘要，标题下不显示。RSS 沿用正文 |
 | `date` | 是 | 发布日期 `YYYY-MM-DD` |
 | `updated` | 否 | 实质修改日期，不早于 `date` |
 | `tag` | 否 | 分类，只有一个，生成 `/categories/<名字>/` |
 | `tags` | 否 | 标签列表，生成 `/tags/<名字>/` |
 | `draft` | 否 | `true` 时正式构建跳过，`-drafts` 才构建 |
 | `aliases` | 否 | 旧地址列表，如 `["/zh/折腾/x/"]`；生成 301 跳转，第一项也是 RSS guid |
+
+副标题和出处字段都用单行纯文本。引用时成对填写 `subtitle_source` 和 `subtitle_url`，原创或未写副标题时两项都省略。选句见 `post-writing`。
 
 其他字段会让构建失败。YAML 中包含冒号、井号等可能引起歧义的文本要加引号，最稳妥的方式是字符串统一使用双引号。slug（文件名）只能用小写字母、数字和单个连字符。
 

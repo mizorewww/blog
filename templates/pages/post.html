@@ -2,6 +2,7 @@
 <article class="article post-article">
 <header class="article-header">
 <h1>{{.Post.Title}}</h1>
+{{with .Post.Subtitle}}<p class="subtitle" data-nosnippet>{{if $.Post.SubtitleURL}}<a href="{{$.Post.SubtitleURL}}" title="{{$.Post.SubtitleSource}}" aria-description="{{$.Post.SubtitleSource}}">{{.}}<span aria-hidden="true"> ↗</span></a>{{else}}{{.}}{{end}}</p>{{end}}
 <div class="byline">
 <p class="article-meta"><a rel="author" href="{{local .Lang.Base}}/resume/">{{.UI.Title}}</a>
 <time datetime="{{.Post.Date}}">{{.Post.Date}}</time>
@@ -16,7 +17,6 @@
 </div>
 </details>
 </div>
-<p class="dek">{{.Post.Description}}</p>
 {{template "rule"}}
 </header>
 {{if .Post.TOC}}<details class="toc-mobile"><summary>{{.UI.TOC}}</summary>{{template "toc" .}}</details>{{end}}

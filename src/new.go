@@ -21,6 +21,9 @@ func newPost(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("new", flag.ContinueOnError)
 	flags.SetOutput(out)
 	title := flags.String("title", "", "article title (or use one positional argument)")
+	subtitle := flags.String("subtitle", "", "optional subtitle, up to 30 characters")
+	source := flags.String("subtitle-source", "", "author and work for a quoted subtitle")
+	sourceURL := flags.String("subtitle-url", "", "link to the original passage")
 	slug := flags.String("slug", "", "URL slug: lowercase letters, numbers and hyphens")
 	description := flags.String("description", "在这里填写文章摘要。", "article summary")
 	tag := flags.String("tag", "", "optional category")
@@ -41,7 +44,14 @@ func newPost(args []string, out io.Writer) error {
 	if flags.NArg() == 1 {
 		*title = flags.Arg(0)
 	}
-	meta := PostMetadata{Title: strings.TrimSpace(*title), Description: strings.TrimSpace(*description), Date: *date, Tag: strings.TrimSpace(*tag)}
+	meta := PostMetadata{
+		Title: strings.TrimSpace(*title), Description: strings.TrimSpace(*description),
+		Subtitle: *subtitle, SubtitleSource: *source, SubtitleURL: *sourceURL,
+		Date: *date, Tag: strings.TrimSpace(*tag),
+	}
+	if err := meta.validateSubtitle(); err != nil {
+		return err
+	}
 	if meta.Title == "" || meta.Description == "" {
 		return fmt.Errorf("title and description must not be empty")
 	}

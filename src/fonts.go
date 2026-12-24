@@ -191,7 +191,7 @@ serif:
 			return serif500
 		case (e.tag == "h2" || e.tag == "h3") && within("prose"):
 			return serif600
-		case e.tag == "h2" && parent(i).is("note"), e.tag == "h1" || e.is("brand") || e.tag == "a" && parent(i).is("post-pagination"):
+		case e.tag == "h2" && parent(i).is("note"), e.tag == "h1" || e.is("subtitle") || e.is("brand") || e.tag == "a" && parent(i).is("post-pagination"):
 			return serif400
 		}
 	}
