@@ -72,13 +72,13 @@ h1,.post-row :is(h2,h3),.prose h2,.prose h3,.post-pagination a{font-family:var(-
 .about-section{padding:28px 0}
 .about-section:last-child{padding-bottom:0}
 .resume a,.textbtn,.pgp-toggle summary{color:var(--accent)}
-.resume :is(h3,.school) a{color:inherit}
-.resume h3 a,.textbtn,.pgp-toggle summary,.resume a:hover{text-decoration:underline;text-decoration-color:var(--primary);text-decoration-thickness:1px;text-underline-offset:4px}
+.resume .school a{color:inherit}
+.textbtn,.pgp-toggle summary,.resume a:hover{text-decoration:underline;text-decoration-color:var(--primary);text-decoration-thickness:1px;text-underline-offset:4px}
 .resume :is(a,.textbtn,summary):hover{color:var(--ink);text-decoration-color:var(--secondary)}
 .textbtn{padding:0;border:0;background:none;cursor:pointer}
 .experience h3:not(:first-child){margin-top:20px}
 .pr{font-size:.88em;white-space:nowrap}
-.resume .skills{margin:0;line-height:2;font-size:15px}
+.resume .skills{margin:0;line-height:2;font-size:14px;text-wrap:balance}
 .about-sprite{position:absolute;width:0;height:0;overflow:hidden}
 .about-icon{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .about-dl{display:grid;grid-template-columns:105px minmax(0,1fr);gap:12px 18px;margin:0;font-size:15px;line-height:1.8}
@@ -126,7 +126,6 @@ body:has(.resume) :is(.site-header,.site-footer,.skip,.about-avatar,.about-links
 .resume h1{font-size:24pt}
 .resume h3{font-size:13pt}
 .resume h3 span,.resume .skills,.resume .school{font-size:10pt}
-.resume h3 a{text-decoration:none}
 .experience h3:not(:first-child){margin-top:12px}
 .print-url{display:block;margin-top:8px;font-size:10pt;color:var(--accent)}
 }
