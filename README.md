@@ -27,13 +27,19 @@ go run ./src -drafts -url http://localhost:8080 -serve localhost:8080   # 预览
 | --- | --- |
 | `-url` | 覆盖 `site.json` 的站点网址，用于 canonical、RSS、sitemap 等绝对地址 |
 | `-serve` | 构建完成后在这个地址启动预览服务器；修改内容后重新运行 |
-| `-drafts` | 同时构建元数据里有 `draft: true` 的文章 |
+| `-drafts` | 同时构建元数据里有 `draft: true` 的文章和小记 |
 
 构建失败时（元数据、公式、表格、图片或站内链接有错）不会改动上一次的 `public/`。把 `public/` 上传到任意静态托管即可；Cloudflare Pages 会读取其中的 `_headers` 和 `_redirects`。
 
 ## 小记
 
-在 `content/notes/YYYY-MM-DD.md` 直接写 Markdown。同日第二篇起加 `-2`、`-3`。英文版放在 `content/notes/en/`，与中文同名即可互相切换。标题可省略，空文件不发布。列表每页显示七篇全文。
+```sh
+go run ./src note                          # 新建今天的空白小记，输出路径
+go run ./src note "标题"                   # 可选标题
+go run ./src note -en -date 2026-12-24     # 指定语言和日期
+```
+
+在生成的 `content/notes/YYYY-MM-DD.md` 里直接写 Markdown。同日第二篇起自动加 `-2`、`-3`。英文版在 `content/notes/en/`，与中文同名即可互相切换。没有正文的小记不发布。列表每页显示七篇全文。
 
 ## 新建文章
 

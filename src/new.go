@@ -85,19 +85,80 @@ func newPost(args []string, out io.Writer) error {
 		return err
 	}
 	path := filepath.Join(dir, *slug+".md")
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	err = createMarkdown(path, body.Bytes())
 	if errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("%s already exists; choose a different -slug", path)
 	}
 	if err != nil {
 		return err
 	}
-	_, writeErr := f.Write(body.Bytes())
+	fmt.Fprintf(out, "Created %s\nEdit the summary and body, then run go run ./src to build.\n", path)
+	return nil
+}
+
+// newNote prints just the filename so an editor can open it directly.
+func newNote(args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("note", flag.ContinueOnError)
+	flags.SetOutput(out)
+	day := flags.String("date", time.Now().Format(time.DateOnly), "publication date: YYYY-MM-DD")
+	english := flags.Bool("en", false, "write to content/notes/en/")
+	flags.Usage = func() {
+		fmt.Fprintln(out, "Usage: go run ./src note [flags] [title]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if _, err := time.Parse(time.DateOnly, *day); err != nil {
+		return fmt.Errorf("invalid date: %w", err)
+	}
+	if flags.NArg() > 1 {
+		return fmt.Errorf("provide at most one quoted title")
+	}
+	var body []byte
+	if title := strings.TrimSpace(flags.Arg(0)); title != "" {
+		meta, err := yaml.Marshal(map[string]string{"title": title})
+		if err != nil {
+			return err
+		}
+		body = fmt.Appendf(nil, "---\n%s---\n\n", meta)
+	}
+	dir := filepath.Join("content", "notes")
+	if *english {
+		dir = filepath.Join(dir, "en")
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	for n := 1; ; n++ {
+		slug := *day
+		if n > 1 {
+			slug += fmt.Sprintf("-%d", n)
+		}
+		path := filepath.Join(dir, slug+".md")
+		if err := createMarkdown(path, body); errors.Is(err, os.ErrExist) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		_, err := fmt.Fprintln(out, path)
+		return err
+	}
+}
+
+func createMarkdown(path string, body []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if err != nil {
+		return err
+	}
+	_, writeErr := f.Write(body)
 	closeErr := f.Close()
 	if err = errors.Join(writeErr, closeErr); err != nil {
 		_ = os.Remove(path)
 		return err
 	}
-	fmt.Fprintf(out, "Created %s\nEdit the summary and body, then run go run ./src to build.\n", path)
 	return nil
 }

@@ -25,8 +25,12 @@ func sitePrefix(urlOverride string) string {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "new" {
-		if err := newPost(os.Args[2:], os.Stdout); err != nil {
+	if len(os.Args) > 1 && (os.Args[1] == "new" || os.Args[1] == "note") {
+		create := newPost
+		if os.Args[1] == "note" {
+			create = newNote
+		}
+		if err := create(os.Args[2:], os.Stdout); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -34,10 +38,10 @@ func main() {
 	serve := flag.String("serve", "", "preview address, e.g. localhost:8080")
 	var opts Options
 	flag.StringVar(&opts.URL, "url", "", "override site URL (use http://localhost:8080 for preview)")
-	flag.BoolVar(&opts.Drafts, "drafts", false, "also build draft posts")
+	flag.BoolVar(&opts.Drafts, "drafts", false, "also build draft posts and notes")
 	flag.Parse()
 	if flag.NArg() != 0 {
-		log.Fatal("unexpected arguments; use go run ./src new -h to create an article")
+		log.Fatal("unexpected arguments; use go run ./src new -h or go run ./src note -h")
 	}
 	if err := build(opts); err != nil {
 		log.Fatal(err)

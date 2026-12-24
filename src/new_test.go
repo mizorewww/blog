@@ -8,6 +8,46 @@ import (
 	"testing"
 )
 
+func TestNewNote(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var out bytes.Buffer
+	const title = "今天: \"下雨\""
+	const first = "content/notes/2026-12-24.md"
+	for _, tc := range []struct {
+		args        []string
+		want, title string
+	}{
+		{nil, first, ""},
+		{[]string{title}, "content/notes/2026-12-24-2.md", title},
+		{[]string{"-en"}, "content/notes/en/2026-12-24.md", ""},
+	} {
+		out.Reset()
+		if err := newNote(append([]string{"-date", "2026-12-24"}, tc.args...), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.String() != tc.want+"\n" {
+			t.Fatalf("unexpected path %q", out.String())
+		}
+		p, err := readNote(tc.want)
+		if err != nil || p.Title != tc.title || len(bytes.TrimSpace(p.body)) > 0 {
+			t.Fatalf("invalid note %q: %v", p.Title, err)
+		}
+		if tc.want == first {
+			if err := os.WriteFile(first, []byte("原文"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if body, err := os.ReadFile(first); err != nil || string(body) != "原文" {
+		t.Fatal("overwrote first note")
+	}
+	for _, args := range [][]string{{"-date", "2026-02-29"}, {"one", "two"}} {
+		if err := newNote(args, &out); err == nil {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+}
+
 func TestNewPost(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.CopyFS(filepath.Join(dir, "templates"), os.DirFS("templates")); err != nil {
