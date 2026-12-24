@@ -16,6 +16,8 @@ func profileName(link string) string {
 		return "GitHub"
 	case "x.com", "twitter.com":
 		return "X"
+	case "huggingface.co":
+		return "Hugging Face"
 	case "t.me":
 		return "Telegram"
 	}
@@ -32,6 +34,7 @@ type Site struct {
 type Link struct{ Lang, Path, Label string }
 
 type Page struct {
+	Work                           []Work
 	Site                           Site
 	Lang                           *Lang
 	UI                             UI

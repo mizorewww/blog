@@ -1,0 +1,33 @@
+{{define "main"}}
+<article class="resume">
+<header>
+<h1>{{.UI.Name}} <span>a.k.a. {{.UI.Title}}</span></h1>
+<p><a href="https://www.shiep.edu.cn">{{.UI.School}}</a> · {{.UI.Degree}}</p>
+<div class="contacts">
+<a href="mailto:{{.Site.Email}}">{{.Site.Email}}</a>
+{{range .Site.SameAs}}{{if ne (profile .) "X"}}<a href="{{.}}" rel="me">{{profile .}}</a>{{end}}{{end}}
+<a href="{{local "/pgp.asc"}}" download>PGP</a>
+<button class="textbtn" type="button" id="print">{{.UI.Print}}</button>
+</div>
+</header>
+<section>
+<h2>{{.UI.Interests}}</h2>
+<p>{{.UI.Fields}}</p>
+</section>
+<section>
+<h2>{{.UI.SelectedWork}}</h2>
+{{range .Work}}
+<section class="work">
+<h3>{{.Name}}</h3>
+<p>{{.Summary}}</p>
+<div class="work-links">
+{{if .Article}}<a href="{{local .Article}}" hreflang="{{.ArticleLang}}">{{$.UI.Article}}{{if ne .ArticleLang $.Lang.HTML}} (中文){{end}}</a>{{end}}
+<a href="{{.Code}}">{{$.UI.Code}}</a>
+{{with .Model}}<a href="{{.}}">{{$.UI.Model}}</a>{{end}}
+</div>
+</section>
+{{end}}
+</section>
+<a class="print-url" href="{{.Site.URL}}{{.Path}}">{{bare .Site.URL}}{{.Path}}</a>
+</article>
+{{end}}

@@ -133,13 +133,13 @@ func TestBuild(t *testing.T) {
 	if redirects, _ := os.ReadFile("public/_redirects"); !strings.Contains(string(redirects), "/notes/en/categories/trading /notes/en/categories/trading/ 301\n") {
 		t.Fatalf("_redirects lacks trading category redirect:\n%s", redirects)
 	}
-	for _, name := range []string{"index.html", "about/index.html", "posts/beta/index.html", "404.html"} {
+	for _, name := range []string{"index.html", "resume/index.html", "posts/beta/index.html", "404.html"} {
 		b, err := os.ReadFile(filepath.Join("public", name))
 		if err != nil {
 			t.Fatal(err)
 		}
 		html := string(b)
-		if strings.Count(html, "<script") > strings.Count(html, `<script type="application/ld+json">`)+3 || !strings.Contains(html, `<style>@font-face`) || !strings.Contains(html, `url("/notes/static/`+version+`/fonts/`) || !strings.Contains(html, `href="/notes/static/`) || !strings.Contains(html, `<main id="main">`) || !strings.Contains(html, `<a href="/notes/about/"`) {
+		if strings.Count(html, "<script") > strings.Count(html, `<script type="application/ld+json">`)+3 || !strings.Contains(html, `<style>@font-face`) || !strings.Contains(html, `url("/notes/static/`+version+`/fonts/`) || !strings.Contains(html, `href="/notes/static/`) || !strings.Contains(html, `<main id="main">`) || !strings.Contains(html, `<a href="/notes/resume/"`) {
 			t.Fatalf("invalid static page %s", name)
 		}
 		if strings.Contains(html, "og:image") || strings.Contains(html, "summary_large_image") || strings.Contains(html, "max-image-preview") || !strings.Contains(html, `<meta name="twitter:card" content="summary">`) {
@@ -176,19 +176,25 @@ func TestBuild(t *testing.T) {
 		t.Fatal("the home page must display its edition title and a chronological index without an intro or dashboard")
 	}
 	enHome, _ := os.ReadFile("public/en/index.html")
-	if !strings.Contains(string(enHome), "<title>mizorewww</title>") || !strings.Contains(string(enHome), `content="Writing by mizorewww."`) || !strings.Contains(string(enHome), `<time datetime="2026-10-02">10.02</time>`) {
+	if !strings.Contains(string(enHome), "<title>mizorewww</title>") || !strings.Contains(string(enHome), `content="Writing by mizorewww on machine learning, open-source tools and life."`) || !strings.Contains(string(enHome), `<time datetime="2026-10-02">10.02</time>`) {
 		t.Fatal("the English home page must use its own brand title, description and dated index")
 	}
-	aboutZH, _ := os.ReadFile("public/about/index.html")
-	for _, want := range []string{`aria-current="page">关于</a>`, "上海电力大学", "https://www.shiep.edu.cn", "github.com/mizorewww", "x.com/mizorewww", "/notes/feed.xml", "t.me/aac6fef", "https://t.me/+skT95sLJe9xhZDc1", "aac6fef@gmail.com", "www@mizore.blog", "57D7 F6DD 93E5 F4B6 F0FD 8C2B 0161 BB7D 23FB 7918", "BEGIN PGP PUBLIC KEY BLOCK", "https://buymeacoffee.com/mizorewww", "0xea169FFfF00034DB719107A2d7F02C427E8BBaE3", `"[data-copy]"`, `"ProfilePage"`} {
-		if !strings.Contains(string(aboutZH), want) {
-			t.Fatalf("Chinese about page lacks %s", want)
+	for _, tc := range []struct{ base, name, alias string }{{"", "高泽轩", "雨夹雪"}, {"en/", "Zexuan Gao", "mizorewww"}} {
+		resume, err := os.ReadFile("public/" + tc.base + "resume/index.html")
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	aboutEN, _ := os.ReadFile("public/en/about/index.html")
-	for _, want := range []string{`aria-current="page">About</a>`, "First-year student at ", "SHIEP", "Join my Telegram group", "BSC · ETH · ARB · POL and other EVM chains", "0xea169FFfF00034DB719107A2d7F02C427E8BBaE3"} {
-		if !strings.Contains(string(aboutEN), want) {
-			t.Fatalf("English about page lacks %s", want)
+		for _, s := range []string{tc.name, "a.k.a. " + tc.alias, "github.com/mizorewww", "https://huggingface.co/aac6fef", "https://www.shiep.edu.cn", "www@mizore.blog", "window.print()", "ProfilePage", "https://example.com/notes/#person"} {
+			if !strings.Contains(string(resume), s) {
+				t.Errorf("resume %s missing %q", tc.base, s)
+			}
+		}
+		old, _ := os.ReadFile("public/" + tc.base + "about/index.html")
+		if !strings.Contains(string(old), "0; url=https://example.com/notes/"+tc.base+"resume/") {
+			t.Errorf("missing about redirect: %s", old)
+		}
+		if strings.Contains(string(home), tc.name) || strings.Contains(string(enHome), tc.name) {
+			t.Errorf("real name leaked to blog")
 		}
 	}
 	alpha, _ := os.ReadFile("public/posts/alpha/index.html")
@@ -266,6 +272,9 @@ func TestBuild(t *testing.T) {
 		}
 	}
 	for _, u := range sitemap.URLs {
+		if strings.HasSuffix(u.URL, "/resume/") && u.LastMod == "" {
+			continue
+		}
 		if u.LastMod != "2026-10-02" && u.LastMod != "2026-09-28" {
 			t.Fatalf("sitemap lastmod must come from post dates: %+v", u)
 		}
@@ -548,8 +557,8 @@ func TestStructuredData(t *testing.T) {
 	if err := json.Unmarshal([]byte(homeLD), &data); err != nil || data["@type"] != "WebSite" || data["name"] != "mizorewww" || data["url"] != "https://example.com/en/" {
 		t.Fatalf("unexpected home JSON-LD: %v %v", err, data)
 	}
-	aboutLD := string(structuredData(Page{Site: site, Path: "/about/", Title: "关于 — 雨夹雪", Description: "Bio", Kind: "about"}))
-	if err := json.Unmarshal([]byte(aboutLD), &data); err != nil || data["@type"] != "ProfilePage" || data["url"] != "https://example.com/about/" || data["mainEntity"].(map[string]any)["name"] != "A" {
+	aboutLD := string(structuredData(Page{Site: site, UI: UI{Name: "A"}, Path: "/resume/", Title: "A", Description: "Bio", Kind: "resume"}))
+	if err := json.Unmarshal([]byte(aboutLD), &data); err != nil || data["@type"] != "ProfilePage" || data["url"] != "https://example.com/resume/" || data["mainEntity"].(map[string]any)["name"] != "A" {
 		t.Fatalf("unexpected about JSON-LD: %v %v", err, data)
 	}
 }
@@ -584,10 +593,10 @@ func TestRedirects(t *testing.T) {
 	if page := files["zh/技术/x/index.html"]; !strings.Contains(page, `content="0; url=https://example.com/notes/posts/x/"`) || !strings.Contains(page, `rel="canonical" href="https://example.com/notes/posts/x/"`) || !strings.Contains(page, "noindex") {
 		t.Fatalf("missing fallback page: %q", page)
 	}
-	if page := files["old-en/index.html"]; !strings.Contains(page, `<html lang="en">`) || !strings.Contains(page, "This post has moved") {
+	if page := files["old-en/index.html"]; !strings.Contains(page, `<html lang="en">`) || !strings.Contains(page, "Moved") {
 		t.Fatalf("redirect pages must use the post's language: %q", page)
 	}
-	for _, bad := range [][]string{{"zh/x/"}, {"/zh/x"}, {"/zh/../x/"}, {"/posts/y/"}, {"/about/"}, {"/en/about/"}, {"/"}, {"/a/", "/a/"}} {
+	for _, bad := range [][]string{{"zh/x/"}, {"/zh/x"}, {"/zh/../x/"}, {"/posts/y/"}, {"/about/"}, {"/en/about/"}, {"/resume/"}, {"/en/resume/"}, {"/"}, {"/a/", "/a/"}} {
 		p := *posts[0]
 		p.Aliases = bad
 		if err := writeRedirects(site, "", []*Post{&p}, write); err == nil {

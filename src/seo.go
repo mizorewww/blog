@@ -9,7 +9,7 @@ import (
 // structuredData is the page's schema.org JSON-LD. json.Marshal escapes <, > and &,
 // so the result cannot close its <script> element.
 func structuredData(p Page) template.JS {
-	author := map[string]any{"@type": "Person", "name": p.Site.Author, "url": p.Site.About, "image": p.Site.URL + "/static/avatar.png"}
+	author := map[string]any{"@id": p.Site.URL + "/#person", "@type": "Person", "name": p.Site.Author, "url": p.Site.About, "image": p.Site.URL + "/static/avatar.png"}
 	if len(p.Site.SameAs) > 0 {
 		author["sameAs"] = p.Site.SameAs
 	}
@@ -33,7 +33,12 @@ func structuredData(p Page) template.JS {
 		data["url"] = url
 		data["description"] = p.Description
 		data["author"] = author
-	case "about":
+	case "resume":
+		author["name"] = p.UI.Name
+		author["alternateName"] = []string{p.Site.Title, p.Site.Author, "aac6fef"}
+		author["affiliation"] = map[string]any{"@type": "CollegeOrUniversity", "name": p.UI.School, "url": "https://www.shiep.edu.cn"}
+		author["description"] = p.UI.Fields
+		author["url"] = p.Site.URL + p.Path
 		url := p.Site.URL + p.Path
 		data["@type"] = "ProfilePage"
 		data["name"] = p.Title

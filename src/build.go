@@ -268,7 +268,7 @@ func (b *builder) switchTo(from *edition, path string) *Link {
 
 // writeEdition writes every page and feed of one language.
 func (b *builder) writeEdition(e *edition) error {
-	steps := []func(*edition) error{b.writeHome, b.writeAbout, b.writePosts, b.writeNotFound}
+	steps := []func(*edition) error{b.writeHome, b.writeResume, b.writePosts, b.writeNotFound}
 	if len(e.posts) > 0 {
 		steps = append(steps, b.writeTerms, b.writeSearch)
 	}
@@ -358,6 +358,9 @@ func (b *builder) write(name string, body []byte) error {
 // only after a script runs.
 func (b *builder) page(path string, p Page, extra string) error {
 	p.Site, p.UI = b.site, p.Lang.UI
+	if p.Lang.Base != "" && p.Site.About == p.Site.URL+"/resume/" {
+		p.Site.About = p.Site.URL + p.Lang.Base + "/resume/"
+	}
 	name := strings.TrimPrefix(path, "/")
 	if strings.HasSuffix(path, "/") {
 		p.Path = path

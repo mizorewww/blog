@@ -16,7 +16,7 @@ var redirectPage = template.Must(template.New("redirect").Parse(`<!doctype html>
 <html lang="{{.Lang.HTML}}"><head><meta charset="utf-8"><title>{{.Lang.UI.Moved}} — {{.Title}}</title>
 <meta name="robots" content="noindex"><link rel="canonical" href="{{.To}}">
 <meta http-equiv="refresh" content="0; url={{.To}}"></head>
-<body><p>{{.Lang.UI.MovedTo}}<a href="{{.To}}">{{.To}}</a></p></body></html>
+<body><p><a href="{{.To}}">{{.To}}</a></p></body></html>
 `))
 
 // escapePath percent-encodes each segment, matching how browsers request
@@ -31,7 +31,7 @@ func escapePath(path string) string {
 	return strings.Join(segments, "/")
 }
 
-var generatedPrefixes = []string{"/posts/", "/en/posts/", "/tags/", "/en/tags/", "/categories/", "/en/categories/", "/search/", "/en/search/", "/about/", "/en/about/", "/static/", "/images/"}
+var generatedPrefixes = []string{"/posts/", "/en/posts/", "/tags/", "/en/tags/", "/categories/", "/en/categories/", "/search/", "/en/search/", "/about/", "/en/about/", "/resume/", "/en/resume/", "/static/", "/images/"}
 
 func validAlias(alias string) error {
 	clean := filepath.ToSlash(filepath.Clean(alias)) + "/"
