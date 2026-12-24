@@ -197,6 +197,17 @@ func TestBuild(t *testing.T) {
 			t.Errorf("real name leaked to blog")
 		}
 	}
+	for _, tc := range []struct{ base, name string }{{"", "高泽轩"}, {"en/", "Zexuan Gao"}} {
+		dir := "public/" + tc.base + "posts/alpha/"
+		bib, err := os.ReadFile(dir + "cite.bib")
+		if err != nil || !strings.Contains(string(bib), tc.name) || !strings.Contains(string(bib), "https://example.com/notes/"+tc.base+"posts/alpha/") {
+			t.Fatalf("bad citation %v %s", err, bib)
+		}
+		page, _ := os.ReadFile(dir + "index.html")
+		if !strings.Contains(string(page), string(bib)) || strings.Count(string(page), tc.name) != 1 {
+			t.Error("real name belongs only inside the citation")
+		}
+	}
 	alpha, _ := os.ReadFile("public/posts/alpha/index.html")
 	if !strings.Contains(string(alpha), `querySelector(".toc")`) {
 		t.Fatal("a post with headings needs the table of contents script")

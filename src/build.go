@@ -304,7 +304,11 @@ func (b *builder) writePosts(e *edition) error {
 		if p.Translation != nil {
 			sw = &Link{p.Translation.Lang.HTML, p.Translation.Path, e.lang.UI.Switch}
 		}
-		if err := b.page(p.Path, Page{Lang: e.lang, Title: p.Title + " — " + e.lang.UI.Title, Description: p.Description, Kind: "post", Post: p, Previous: previous, Next: next, Switch: sw}, p.scripted); err != nil {
+		bib := bibTeX(b.site.URL, p)
+		if err := b.write(strings.TrimPrefix(p.Path, "/")+"cite.bib", []byte(bib)); err != nil {
+			return err
+		}
+		if err := b.page(p.Path, Page{BibTeX: bib, Lang: e.lang, Title: p.Title + " — " + e.lang.UI.Title, Description: p.Description, Kind: "post", Post: p, Previous: previous, Next: next, Switch: sw}, p.scripted); err != nil {
 			return err
 		}
 		b.sitemap.URLs = append(b.sitemap.URLs, Location{b.site.URL + escapePath(p.Path), p.Modified()})
