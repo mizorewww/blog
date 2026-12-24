@@ -1,0 +1,33 @@
+{
+  "personal": [
+    {
+      "repo": "mizorewww/laya-mlx",
+      "stars": 7160
+    },
+    {
+      "repo": "mizorewww/Rayon",
+      "stars": 2433
+    },
+    {
+      "repo": "mizorewww/laya-coreml",
+      "stars": 1659
+    }
+  ],
+  "contributions": [
+    {
+      "repo": "longbridge/gpui-kit",
+      "stars": 23840,
+      "commits": 33
+    },
+    {
+      "repo": "Prism-Shadow/penguin-harness",
+      "stars": 4152,
+      "commits": 15
+    },
+    {
+      "repo": "longbridge/gpui-fast",
+      "stars": 843,
+      "commits": 14
+    }
+  ]
+}

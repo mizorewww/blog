@@ -6,6 +6,12 @@
 
 文章里能用的组件见 [`.claude/skills/post-components/SKILL.md`](.claude/skills/post-components/SKILL.md)。
 
+## 关于页的 GitHub 数据
+
+GitHub Actions 在部署前和每两小时运行一次 `scripts/github_stats.py`。两个列表各取 Star 最多的三个公开仓库，排除 fork 和已归档仓库。外部项目要求作者有已合并的 PR，查找范围与个人主页 README 相同，最多取 500 个已合并 PR。提交数来自 GitHub 按作者和仓库检索的 commit 数。
+
+定时任务只在数据有变化或缓存失效时部署，不会往 main 写提交。普通构建用 `templates/github.json` 的静态快照，不访问 GitHub。本地需要刷新时，在已登录 `gh` 的环境运行 `uv run --no-project scripts/github_stats.py` 后重新构建。
+
 ## 环境
 
 - Go 1.26 或更新版本（见 `go.mod`）。
