@@ -36,7 +36,7 @@
 <body id="top">
 <a class="skip" href="#main">{{.UI.Skip}}</a>
 {{if eq .Kind "post"}}<div class="progress" aria-hidden="true"></div>
-{{end}}<div class="shell{{if eq .Kind "post"}} wide{{end}}">
+{{end}}<div class="shell">
 <header class="site-header">
 <a class="brand" href="{{local .Lang.Base}}/"><img src="{{local "/static/avatar.webp"}}" alt="" width="30" height="30">{{.UI.Title}}</a>
 <nav aria-label="{{.UI.Nav}}">
