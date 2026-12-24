@@ -1,5 +1,8 @@
 ---
 title: "用基座大模型给 Rime 离线蒸馏词频与语法模型"
+subtitle: "吟安一个字，捻断数茎须。"
+subtitle_source: "卢延让《苦吟》"
+subtitle_url: "https://www.guwendao.net/shiwenv_1452ed6a4735.aspx"
 description: "Rime 的第三方扩展词库（如维基百科、专业术语、中英混输）通常只有词条而没有词频，现成语法模型也受限于网页语料与分词噪声。本文介绍如何根据 librime 的打分公式，用 Qwen3-14B-Base 在离线阶段完成词频校准、对称提示词领域提权与 lm_head 点互信息语法模型蒸馏。"
 date: 2026-11-25
 tag: "技术"
