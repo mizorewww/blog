@@ -12,7 +12,7 @@
 </header>
 <section>
 <h2>{{.UI.Interests}}</h2>
-<p>{{.UI.Fields}}</p>
+<p>{{join .UI.Fields .UI.ListSep}}</p>
 </section>
 <section>
 <h2>{{.UI.SelectedWork}}</h2>

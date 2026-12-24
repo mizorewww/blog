@@ -35,9 +35,18 @@ func structuredData(p Page) template.JS {
 		data["author"] = author
 	case "resume":
 		author["name"] = p.UI.Name
-		author["alternateName"] = []string{p.Site.Title, p.Site.Author, "aac6fef"}
+		// The two résumés connect the public names to one person. Articles
+		// reference the same ID while retaining the author's pseudonym.
+		aliases := []string{p.Site.Title, p.Site.Author, "aac6fef"}
+		for _, lang := range languages {
+			if lang.UI.Name != p.UI.Name {
+				aliases = append(aliases, lang.UI.Name)
+			}
+		}
+		author["alternateName"] = aliases
 		author["affiliation"] = map[string]any{"@type": "CollegeOrUniversity", "name": p.UI.School, "url": "https://www.shiep.edu.cn"}
-		author["description"] = p.UI.Fields
+		author["description"] = p.Description
+		author["knowsAbout"] = p.UI.Fields
 		author["url"] = p.Site.URL + p.Path
 		url := p.Site.URL + p.Path
 		data["@type"] = "ProfilePage"

@@ -183,7 +183,7 @@ func TestBuild(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, s := range []string{tc.name, "a.k.a. " + tc.alias, "github.com/mizorewww", "https://huggingface.co/aac6fef", "https://www.shiep.edu.cn", "www@mizore.blog", "window.print()", "ProfilePage", "https://example.com/notes/#person"} {
+		for _, s := range []string{tc.name, "a.k.a. " + tc.alias, "github.com/mizorewww", "https://huggingface.co/aac6fef", "https://www.shiep.edu.cn", "www@mizore.blog", "window.print()", "ProfilePage", `"knowsAbout":[`, "高泽轩", "Zexuan Gao", "https://example.com/notes/#person"} {
 			if !strings.Contains(string(resume), s) {
 				t.Errorf("resume %s missing %q", tc.base, s)
 			}

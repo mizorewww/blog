@@ -19,7 +19,8 @@ type UI struct {
 	Previous, Next, Adjacent, Elsewhere, Theme, Top, Empty, BackHome                              string
 	Category, Tag, TagsTitle, SearchLabel, SearchFound, SearchNone, SearchError, SearchNoJS, Copy string
 	Cite, Download, Name, ResumeDesc, School, Degree, Print                                       string
-	Interests, Fields, SelectedWork, Article, Code, Model, Glance, Rime, Gdirect                  string
+	Fields                                                                                        []string
+	Interests, SelectedWork, Article, Code, Model, Glance, Rime, Gdirect                          string
 	Copied, CopyFailed, ListSep                                                                   string
 	History, Source, License, LicenseText                                                         string
 	Switch, SwitchLang                                                                            string
@@ -63,7 +64,7 @@ var languages = []Lang{
 		Category: "分类", Tag: "标签", TagsTitle: "分类与标签",
 		SearchLabel: "标题、正文、标签", SearchFound: "找到 %d 篇", SearchNone: "没有找到结果", SearchError: "搜索暂不可用，请按回车重试。", SearchNoJS: "搜索需要开启 JavaScript。", Copy: "复制",
 		Cite: "引用", Download: "下载", Name: "高泽轩", Resume: "简历", ResumeDesc: "高泽轩（雨夹雪，mizorewww），上海电力大学本科生。研究视觉定位、置信度校准和语言模型蒸馏。", School: "上海电力大学", Degree: "本科生", Print: "打印 / PDF",
-		Interests: "研究方向", Fields: "视觉定位、置信度校准、语言模型蒸馏。", SelectedWork: "代表工作", Article: "文章", Code: "代码", Model: "模型",
+		Interests: "研究方向", Fields: []string{"视觉定位", "置信度校准", "语言模型蒸馏"}, SelectedWork: "代表工作", Article: "文章", Code: "代码", Model: "模型",
 		Glance:  "参与训练基于 Qwen3.5-4B 的视觉模型。一次前向计算定位多个目标，分别估计目标是否存在、框是否准确。",
 		Rime:    "从 Qwen3-14B-Base 离线蒸馏词频和 11.4 MiB 语法模型，输入时只需查表。",
 		Gdirect: "用 Rust 实现 Google Drive 命令行工具，支持文件传输、挂载和自动切换端点。",
@@ -83,7 +84,7 @@ var languages = []Lang{
 		Category: "Category", Tag: "Tag", TagsTitle: "Categories & tags",
 		SearchLabel: "Titles, text, tags", SearchFound: "%d found", SearchNone: "Nothing found", SearchError: "Search unavailable. Press Enter to retry.", SearchNoJS: "Search requires JavaScript.", Copy: "copy",
 		Cite: "Cite", Download: "Download", Name: "Zexuan Gao", Resume: "Resume", ResumeDesc: "Zexuan Gao (mizorewww), undergraduate at Shanghai University of Electric Power. Visual grounding, confidence calibration and language model distillation.", School: "Shanghai University of Electric Power", Degree: "Undergraduate", Print: "Print / PDF",
-		Interests: "Research interests", Fields: "Visual grounding, confidence calibration and language model distillation.", SelectedWork: "Selected work", Article: "Article", Code: "Code", Model: "Model",
+		Interests: "Research interests", Fields: []string{"Visual grounding", "confidence calibration", "language model distillation"}, SelectedWork: "Selected work", Article: "Article", Code: "Code", Model: "Model",
 		Glance:  "Helped train a vision model based on Qwen3.5-4B. It answers several grounding queries in one forward pass, estimating target presence and box accuracy separately.",
 		Rime:    "Distilled word frequencies and an 11.4 MiB grammar model from Qwen3-14B-Base for the Rime input method. Typing requires only table lookups.",
 		Gdirect: "Built a Rust command-line client for browsing, transferring and mounting Google Drive files with automatic endpoint failover.",
