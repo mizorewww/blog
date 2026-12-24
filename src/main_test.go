@@ -57,21 +57,14 @@ func TestPostValidation(t *testing.T) {
 	}
 }
 
-func TestBuild(t *testing.T) {
+func setupSite(t *testing.T, fixtures map[string]string) {
+	t.Helper()
 	// Work in a disposable fixture; do not replace local preview output.
 	dir := t.TempDir()
 	for _, name := range []string{"templates", "static", "fonts"} {
 		if err := os.CopyFS(filepath.Join(dir, name), os.DirFS(name)); err != nil {
 			t.Fatal(err)
 		}
-	}
-	// Fixture posts keep the test independent of real articles and their images.
-	fixtures := map[string]string{
-		"content/posts/alpha.md":    "---\ntitle: Alpha\ndescription: A\ndate: 2026-10-02\ntag: 技术\ntags: [Next.js, Linux]\n---\n## 第一节\n\n正文。\n",
-		"content/posts/draft.md":    "---\ntitle: Draft\ndescription: D\ndate: 2026-10-03\ndraft: true\n---\n草稿。\n\n![unfinished](../images/missing.png)\n",
-		"content/posts/en/alpha.md": "---\ntitle: Alpha EN\ndescription: A\ndate: 2026-10-02\ntags: [Linux]\n---\nText.\n",
-		"content/posts/beta.md":     "---\ntitle: Beta\ndescription: B\ndate: 2026-10-02\n---\n正文。\n",
-		"content/posts/gamma.md":    "---\ntitle: Gamma\ndescription: C\ndate: 2026-09-28\n---\n正文。\n",
 	}
 	for name, body := range fixtures {
 		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0755); err != nil {
@@ -88,14 +81,20 @@ func TestBuild(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(dir, "site.json"), config, 0600); err != nil {
 		t.Fatal(err)
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
+	t.Chdir(dir)
+}
+
+func TestBuild(t *testing.T) {
+	// Fixture posts keep the test independent of real articles and their images.
+	fixtures := map[string]string{
+		"content/posts/alpha.md":    "---\ntitle: Alpha\ndescription: A\ndate: 2026-10-02\ntag: 技术\ntags: [Next.js, Linux]\n---\n## 第一节\n\n正文。\n",
+		"content/posts/draft.md":    "---\ntitle: Draft\ndescription: D\ndate: 2026-10-03\ndraft: true\n---\n草稿。\n\n![unfinished](../images/missing.png)\n",
+		"content/posts/en/alpha.md": "---\ntitle: Alpha EN\ndescription: A\ndate: 2026-10-02\ntags: [Linux]\n---\nText.\n",
+		"content/posts/beta.md":     "---\ntitle: Beta\ndescription: B\ndate: 2026-10-02\n---\n正文。\n",
+		"content/posts/gamma.md":    "---\ntitle: Gamma\ndescription: C\ndate: 2026-09-28\n---\n正文。\n",
 	}
-	if err = os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(cwd) })
+	setupSite(t, fixtures)
+	var err error
 	if err = os.WriteFile("static/photo.svg", []byte("<svg/>"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +267,7 @@ func TestBuild(t *testing.T) {
 	}
 	var sitemap Sitemap
 	b, _ = os.ReadFile("public/sitemap.xml")
-	if err = xml.Unmarshal(b, &sitemap); err != nil || len(sitemap.URLs) != 14 {
+	if err = xml.Unmarshal(b, &sitemap); err != nil || len(sitemap.URLs) != 16 {
 		t.Fatalf("invalid sitemap: %v (%d urls)", err, len(sitemap.URLs))
 	}
 	for _, want := range []string{"<loc>https://example.com/notes/tags/</loc>", "<loc>https://example.com/notes/en/tags/</loc>", "<loc>https://example.com/notes/categories/%E6%8A%80%E6%9C%AF/</loc>"} {
@@ -283,7 +282,7 @@ func TestBuild(t *testing.T) {
 		}
 	}
 	for _, u := range sitemap.URLs {
-		if strings.HasSuffix(u.URL, "/resume/") && u.LastMod == "" {
+		if (strings.HasSuffix(u.URL, "/resume/") || strings.HasSuffix(u.URL, "/notes/notes/") || strings.HasSuffix(u.URL, "/en/notes/")) && u.LastMod == "" {
 			continue
 		}
 		if u.LastMod != "2026-10-02" && u.LastMod != "2026-09-28" {

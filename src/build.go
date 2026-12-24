@@ -22,14 +22,14 @@ type Options struct {
 // edition is one language's posts and the indexes built from them.
 type edition struct {
 	lang             *Lang
-	posts            []*Post
+	posts, notes     []*Post
 	categories, tags []*Term
 	stats            string
 }
 
 // published reports whether the edition gets pages: the root one always does,
 // the others once they have a post.
-func (e *edition) published() bool { return e.lang.Base == "" || len(e.posts) > 0 }
+func (e *edition) published() bool { return e.lang.Base == "" || len(e.posts)+len(e.notes) > 0 }
 
 // builder renders the site into a staging directory, which replaces public/
 // only after every file has been written.
@@ -104,7 +104,11 @@ func build(opts Options) error {
 			return err
 		}
 	}
-	fmt.Printf("Built %d posts → public/\n", len(b.allPosts()))
+	notes := 0
+	for _, e := range b.editions {
+		notes += len(e.notes)
+	}
+	fmt.Printf("Built %d posts, %d notes → public/\n", len(b.allPosts()), notes)
 	return nil
 }
 
@@ -156,15 +160,16 @@ func (b *builder) prepare() error {
 		return err
 	}
 	layout, err := template.New("page.html").Funcs(template.FuncMap{
-		"css":     func() template.CSS { return css },
-		"local":   func(p string) string { return b.prefix + p },
-		"jsonld":  structuredData,
-		"asset":   func(p string) string { return b.prefix + "/static/" + b.version + "/" + p },
-		"anchors": withAnchors,
-		"profile": profileName,
-		"bare":    func(u string) string { return strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://") },
-		"script":  scripts.For,
-		"escape":  escapePath,
+		"css":         func() template.CSS { return css },
+		"local":       func(p string) string { return b.prefix + p },
+		"jsonld":      structuredData,
+		"asset":       func(p string) string { return b.prefix + "/static/" + b.version + "/" + p },
+		"noteContent": b.noteContent,
+		"anchors":     withAnchors,
+		"profile":     profileName,
+		"bare":        func(u string) string { return strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://") },
+		"script":      scripts.For,
+		"escape":      escapePath,
 	}).ParseFiles("templates/page.html")
 	if err != nil {
 		return err
@@ -190,51 +195,69 @@ func (b *builder) prepare() error {
 	return err
 }
 
-// readEditions reads and renders every post, newest first in each edition.
+// readEditions uses the same rendering pipeline for both forms of writing.
 func (b *builder) readEditions() error {
 	for _, e := range b.editions {
-		dir := filepath.Join("content", "posts")
-		if e.lang.Base != "" {
-			dir = filepath.Join(dir, e.lang.Code)
-		}
-		names, err := filepath.Glob(filepath.Join(dir, "*.md"))
-		if err != nil {
+		var err error
+		if e.posts, err = b.readCollection(e.lang, "posts", readPost); err != nil {
 			return err
 		}
-		for _, name := range names {
-			p, err := readPost(name)
-			if err != nil {
-				return err
-			}
-			// Skip drafts before rendering, so their images are never published.
-			if p.Draft && !b.Drafts {
-				continue
-			}
-			p.File, p.Lang, p.Path = name, e.lang, e.lang.Base+p.Path
-			if err = p.render(contentHooks{image: b.images.hook(name), figure: b.figures.draw, widget: b.widgets.hook(name, &p.scripted)}); err != nil {
-				return err
-			}
-			if p.History = gitHistory(name); len(p.History) > 0 && b.site.Repo != "" {
-				p.Source = b.site.Repo + "/blob/main/" + filepath.ToSlash(name)
-			}
-			e.posts = append(e.posts, &p)
+		if e.notes, err = b.readCollection(e.lang, "notes", readNote); err != nil {
+			return err
 		}
-		sort.Slice(e.posts, func(i, j int) bool {
-			if e.posts[i].Date == e.posts[j].Date {
-				return e.posts[i].Slug < e.posts[j].Slug
-			}
-			return e.posts[i].Date > e.posts[j].Date
-		})
 	}
 	return nil
+}
+
+func (b *builder) readCollection(lang *Lang, folder string, parse func(string) (Post, error)) ([]*Post, error) {
+	dir := filepath.Join("content", folder)
+	if lang.Base != "" {
+		dir = filepath.Join(dir, lang.Code)
+	}
+	names, err := filepath.Glob(filepath.Join(dir, "*.md"))
+	if err != nil {
+		return nil, err
+	}
+	var posts []*Post
+	for _, name := range names {
+		p, err := parse(name)
+		if err != nil {
+			return nil, err
+		}
+		// Draft assets and empty new notes never enter the public build.
+		if p.Draft && !b.Drafts || p.NoteNumber > 0 && len(bytes.TrimSpace(p.body)) == 0 {
+			continue
+		}
+		p.File, p.Lang, p.Path = name, lang, lang.Base+p.Path
+		if err = p.render(contentHooks{image: b.images.hook(name), figure: b.figures.draw, widget: b.widgets.hook(name, &p.scripted)}); err != nil {
+			return nil, err
+		}
+		if p.NoteNumber > 0 {
+			p.noteSummary()
+		} else if p.History = gitHistory(name); len(p.History) > 0 && b.site.Repo != "" {
+			p.Source = b.site.Repo + "/blob/main/" + filepath.ToSlash(name)
+		}
+		posts = append(posts, &p)
+	}
+	sort.Slice(posts, func(i, j int) bool {
+		if posts[i].Date != posts[j].Date {
+			return posts[i].Date > posts[j].Date
+		}
+		if posts[i].NoteNumber != posts[j].NoteNumber {
+			return posts[i].NoteNumber > posts[j].NoteNumber
+		}
+		return posts[i].Slug < posts[j].Slug
+	})
+	return posts, nil
 }
 
 // linkTranslations pairs posts with the same slug in different editions.
 func (b *builder) linkTranslations() {
 	bySlug := map[string][]*Post{}
 	for _, e := range b.editions {
-		for _, p := range e.posts {
-			bySlug[p.Slug] = append(bySlug[p.Slug], p)
+		for _, p := range slices.Concat(e.posts, e.notes) {
+			key := strings.TrimPrefix(p.Path, e.lang.Base)
+			bySlug[key] = append(bySlug[key], p)
 		}
 	}
 	for _, versions := range bySlug {
@@ -268,10 +291,7 @@ func (b *builder) switchTo(from *edition, path string) *Link {
 
 // writeEdition writes every page and feed of one language.
 func (b *builder) writeEdition(e *edition) error {
-	steps := []func(*edition) error{b.writeHome, b.writeResume, b.writePosts, b.writeNotFound}
-	if len(e.posts) > 0 {
-		steps = append(steps, b.writeTerms, b.writeSearch)
-	}
+	steps := []func(*edition) error{b.writeHome, b.writeResume, b.writePosts, b.writeNotes, b.writeTerms, b.writeSearch, b.writeNotFound}
 	for _, step := range steps {
 		if err := step(e); err != nil {
 			return err

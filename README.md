@@ -1,6 +1,8 @@
 # 雨夹雪 · mizorewww
 
-一个用 Go 写的静态博客框架。文章是带 YAML Front Matter 的 Markdown，构建结果是纯静态的 HTML、RSS 和 sitemap：中英双语、按页面子集化的自托管字体、构建时渲染的公式、代码高亮、数据表格、SVG 图表，构建时画好的 ECharts 图表、Mermaid 图和 Observable Plot 科研数据图（对数轴、多面板、置信带），可以嵌图片的手写 SVG 示意图，点击才下载的视频片段，带回链的参考文献引用，以及文章自带脚本的交互图（没有 JavaScript 时显示构建时的静态图），正文不依赖 JavaScript。
+用 Go 生成的双语个人网站。首页按日期列出文章，小记在 `/notes/`，简历在 `/resume/`。正文用 Markdown 写，公式、图表和字体子集在构建时生成，关闭 JavaScript 也能阅读。
+
+文章和小记各有全文订阅源 `/feed.xml` 和 `/notes/feed.xml`。搜索覆盖两者。每篇文章的「引用」可复制或下载同目录的 `cite.bib`。简历和引用使用实名，其他页面使用网名。
 
 文章里能用的组件见 [`.claude/skills/post-components/SKILL.md`](.claude/skills/post-components/SKILL.md)。
 
@@ -28,6 +30,10 @@ go run ./src -drafts -url http://localhost:8080 -serve localhost:8080   # 预览
 | `-drafts` | 同时构建元数据里有 `draft: true` 的文章 |
 
 构建失败时（元数据、公式、表格、图片或站内链接有错）不会改动上一次的 `public/`。把 `public/` 上传到任意静态托管即可；Cloudflare Pages 会读取其中的 `_headers` 和 `_redirects`。
+
+## 小记
+
+在 `content/notes/YYYY-MM-DD.md` 直接写 Markdown。同日第二篇起加 `-2`、`-3`。英文版放在 `content/notes/en/`，与中文同名即可互相切换。标题可省略，空文件不发布。列表每页显示七篇全文。
 
 ## 新建文章
 

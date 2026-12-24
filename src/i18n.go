@@ -14,6 +14,7 @@ type Lang struct {
 
 // UI holds the interface text of one edition. Printf verbs take counts.
 type UI struct {
+	Notes, NoNotes, Older, Newer                                                                   string
 	Title, Description, Skip, Nav, Resume, Tags, Search, Categories, Read, Updated, TOC            string
 	Previous, Next, Adjacent, Elsewhere, Theme, Top, Empty, BackHome                               string
 	Stats, Count, Category, Tag, TagsTitle, SearchLabel, SearchFound, SearchNone, SearchNoJS, Copy string
@@ -55,7 +56,7 @@ func uiForMarkdown(md goldmark.Markdown) UI {
 var languages = []Lang{
 	{"zh", "", "zh-CN", "zh_CN", UI{
 		Title: "雨夹雪", Description: "雨夹雪（mizorewww）写的机器学习、开源工具与生活随笔。",
-		Skip: "跳到正文", Nav: "站点", Tags: "标签", Search: "搜索", Categories: "分类",
+		Notes: "小记", NoNotes: "暂无小记。", Older: "← 更早", Newer: "更新 →", Skip: "跳到正文", Nav: "站点", Tags: "标签", Search: "搜索", Categories: "分类",
 		Read: "%d 分钟阅读", Updated: "更新于 %s", TOC: "目录",
 		Previous: "← 上一篇", Next: "下一篇 →", Adjacent: "相邻文章", Elsewhere: "其他地方", Theme: "切换深浅色", Top: "回到顶部",
 		Empty: "暂无文章。", BackHome: "← 回到首页",
@@ -75,7 +76,7 @@ var languages = []Lang{
 	}},
 	{"en", "/en", "en", "en_US", UI{
 		Title: "mizorewww", Description: "Writing by mizorewww on machine learning, open-source tools and life.",
-		Skip: "Skip to content", Nav: "Site", Tags: "Tags", Search: "Search", Categories: "Categories",
+		Notes: "Notes", NoNotes: "No notes yet.", Older: "← Older", Newer: "Newer →", Skip: "Skip to content", Nav: "Site", Tags: "Tags", Search: "Search", Categories: "Categories",
 		Read: "%d min read", Updated: "Updated %s", TOC: "Contents",
 		Previous: "← Previous", Next: "Next →", Adjacent: "More posts", Elsewhere: "Elsewhere", Theme: "Toggle dark mode", Top: "Back to top",
 		Empty: "No posts yet.", BackHome: "← Home",

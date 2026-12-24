@@ -1,0 +1,16 @@
+{{define "main"}}
+<section class="notes">
+<h1 class="sr-only">{{.UI.Notes}}</h1>
+{{range .Posts}}
+<article class="note">
+<a class="stamp" href="{{local .Path}}"><time datetime="{{.Date}}">{{.Date}}</time>{{if gt .NoteNumber 1}} · {{.NoteNumber}}{{end}}</a>
+{{if not .Untitled}}<h2><a href="{{local .Path}}">{{.Title}}</a></h2>{{end}}
+<div class="prose">{{noteContent .}}</div>
+</article>
+{{else}}<p class="empty">{{.UI.NoNotes}}</p>{{end}}
+{{if or .Older .Newer}}<nav class="paging" aria-label="{{.UI.Notes}}">
+{{if .Older}}<a rel="next" href="{{local .Older}}">{{.UI.Older}}</a>{{end}}
+{{if .Newer}}<a rel="prev" href="{{local .Newer}}">{{.UI.Newer}}</a>{{end}}
+</nav>{{end}}
+</section>
+{{end}}

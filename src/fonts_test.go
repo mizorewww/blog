@@ -83,6 +83,8 @@ var fontRules = []string{
 	`.colophon code,.colophon time { font-family:var(--mono) }`,
 	`.to-top { font-family:var(--mono) }`,
 	`.post-pagination span { font-family:var(--mono) }`,
+	`.stamp { font-family:var(--mono) }`,
+	`.note h1,.note>h2 { font-family:var(--serif); font-weight:400 }`,
 }
 
 var (
@@ -131,6 +133,7 @@ func TestFaceFor(t *testing.T) {
 		want  int
 	}{
 		{[]textElement{el("p")}, sans400},
+		{[]textElement{el("article", "note"), el("h2")}, serif400},
 		{[]textElement{el("div", "prose"), el("p"), el("strong")}, sans500},
 		{[]textElement{el("div", "prose"), el("h2")}, serif600},
 		{[]textElement{el("header", "article-header"), el("h1")}, serif500},

@@ -45,7 +45,7 @@ func structuredData(p Page) template.JS {
 		data["description"] = p.Description
 		data["url"] = url
 		data["mainEntity"] = author
-	case "post":
+	case "post", "note":
 		url := p.Site.URL + p.Post.Path
 		data["@type"] = "BlogPosting"
 		data["headline"] = p.Post.Title

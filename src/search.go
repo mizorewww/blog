@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -46,7 +47,9 @@ func (b *builder) writeSearch(e *edition) error {
 	}
 	index := map[string]entry{}
 	var corpus strings.Builder
-	for _, p := range e.posts {
+	entries := slices.Concat(e.posts, e.notes)
+	slices.SortStableFunc(entries, func(a, b *Post) int { return strings.Compare(b.Date, a.Date) })
+	for _, p := range entries {
 		words := append([]string{p.Title, p.Description, p.Tag}, p.Tags...)
 		text := contentText(string(p.Content))
 		index[p.Path] = entry{strings.Join(words, " "), text}
@@ -61,5 +64,5 @@ func (b *builder) writeSearch(e *edition) error {
 		return err
 	}
 	// Snippets appear only after a search, so their glyphs get a font of their own.
-	return b.page(e.lang.Base+"/search/", Page{Lang: e.lang, Title: e.lang.UI.Search + " — " + e.lang.UI.Title, Description: e.lang.UI.SearchLabel, Kind: "search", Posts: e.posts, Switch: b.switchTo(e, "/search/")}, corpus.String())
+	return b.page(e.lang.Base+"/search/", Page{Lang: e.lang, Title: e.lang.UI.Search + " — " + e.lang.UI.Title, Description: e.lang.UI.SearchLabel, Kind: "search", Posts: entries, Switch: b.switchTo(e, "/search/")}, corpus.String())
 }

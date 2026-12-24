@@ -7,6 +7,12 @@ description: Reference for the Markdown components this blog framework supports 
 
 文章是 `content/posts/<slug>.md`（英文版 `content/posts/en/<slug>.md`，同名即互为翻译）。下面每个组件写错时构建都会失败并指出文件和原因。
 
+## 小记
+
+小记写在 `content/notes/YYYY-MM-DD.md`，英文版在 `content/notes/en/`，同名互为翻译。同日第二篇起加 `-2`、`-3`。日期和链接由文件名决定。
+
+可以直接写 Markdown 正文。可选的 YAML 字段只有 `title`、`draft`、`updated` 和与文件名一致的 `date`。未写标题时，页面只显示日期和正文，搜索和 RSS 取首段起始文字作为标题。空文件不发布。小记沿用下文的正文组件，有独立的 RSS，不生成文章的 BibTeX。
+
 ## 元数据
 
 文件以单独一行 `---` 开头，随后是 YAML 元数据，再用单独一行 `---` 结束，最后接 Markdown 正文。

@@ -34,6 +34,7 @@ type Site struct {
 type Link struct{ Lang, Path, Label string }
 
 type Page struct {
+	Older, Newer                   string
 	BibTeX                         string
 	Work                           []Work
 	Site                           Site

@@ -601,3 +601,20 @@ mark{background:var(--sel);color:inherit}
 .anki-card{padding:14px}
 .code figcaption{padding:8px 12px}
 }
+.notes,.note{max-width:704px}
+.stamp{font-family:var(--mono);font-size:13px;color:var(--muted)}
+.note h1,.note>h2{font-family:var(--serif);font-size:22px;font-weight:400;margin:12px 0 0}
+.note .prose{margin-top:14px}
+.note .prose>:first-child{margin-top:0}
+.note .prose>:last-child{margin-bottom:0}
+.note+.note{margin-top:52px}
+.paging{display:flex;margin-top:48px;color:var(--accent);font-size:14px}
+.paging [rel=prev]{margin-left:auto}
+@media(max-width:420px){
+.site-header nav{gap:12px;font-size:13px}
+}
+@media(max-width:359px){
+.site-header nav{gap:10px}
+.brand{font-size:16px;gap:6px}
+:lang(en).brand img{display:none}
+}

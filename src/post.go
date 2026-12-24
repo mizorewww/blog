@@ -40,18 +40,19 @@ type PostMetadata struct {
 
 type Post struct {
 	PostMetadata
-	Slug, Path, File string
-	Lang             *Lang
-	Content          template.HTML
-	Minutes, Units   int
-	TOC              []Heading
-	Category         *Term
-	Terms            []*Term
-	History          []Commit
-	Source           string
-	Translation      *Post
-	body             []byte // Markdown after the metadata
-	scripted         string // text the post's widgets draw, for its font subsets
+	Slug, Path, File           string
+	Lang                       *Lang
+	Content                    template.HTML
+	Minutes, Units, NoteNumber int
+	Untitled                   bool
+	TOC                        []Heading
+	Category                   *Term
+	Terms                      []*Term
+	History                    []Commit
+	Source                     string
+	Translation                *Post
+	body                       []byte // Markdown after the metadata
+	scripted                   string // text the post's widgets draw, for its font subsets
 }
 
 // Modified is the last substantive edit, for dateModified and sitemap lastmod.
@@ -109,6 +110,9 @@ func plainText(n ast.Node, src []byte) string {
 		case *ast.Text:
 			if entering {
 				b.Write(t.Segment.Value(src))
+				if t.SoftLineBreak() || t.HardLineBreak() {
+					b.WriteByte(' ')
+				}
 			}
 		case *ast.String:
 			if entering {
@@ -126,6 +130,7 @@ func plainText(n ast.Node, src []byte) string {
 
 // contentHooks are build steps that run on the parsed post; nil ones are skipped.
 type contentHooks struct {
+	lead   *string                  // first paragraph, without markup or reference numbers
 	image  func(*ast.Image) error   // rewrites each image node
 	figure func(*figureBlock) error // draws each figure
 	widget func(*widgetBlock) error // publishes each widget's module
@@ -154,6 +159,9 @@ func renderContent(markdown goldmark.Markdown, src []byte, hooks contentHooks) (
 	}
 	var toc []Heading
 	err = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if entering && hooks.lead != nil && *hooks.lead == "" && n.Kind() == ast.KindParagraph {
+			*hooks.lead = strings.Join(strings.Fields(plainText(n, src)), " ")
+		}
 		if node, ok := n.(*ast.Image); entering && ok && hooks.image != nil {
 			if err := hooks.image(node); err != nil {
 				return ast.WalkStop, err
@@ -196,17 +204,18 @@ func withAnchors(content template.HTML) template.HTML {
 	return template.HTML(sectionHeading.ReplaceAllString(string(content), `<h$1 id="$2"><a class="anchor" href="#$2" aria-hidden="true" tabindex="-1">#</a>`))
 }
 
-// readPost parses and validates a post; render turns its body into HTML.
-func readPost(name string) (Post, error) {
-	var p Post
+func readMarkdown(name string, meta any, optional bool) (string, error) {
 	src, err := os.ReadFile(name)
 	if err != nil {
-		return p, err
+		return "", err
 	}
 	normalized := strings.ReplaceAll(string(src), "\r\n", "\n")
+	if optional && !strings.HasPrefix(normalized, "---\n") {
+		return normalized, nil
+	}
 	parts := strings.SplitN(normalized, "\n---\n", 2)
 	if len(parts) != 2 || parts[0] != "---" && !strings.HasPrefix(parts[0], "---\n") {
-		return p, fmt.Errorf("%s: expected YAML metadata between --- delimiter lines", name)
+		return "", fmt.Errorf("%s: expected YAML metadata between --- delimiter lines", name)
 	}
 	metadata := strings.TrimPrefix(parts[0], "---\n")
 	if parts[0] == "---" {
@@ -215,11 +224,21 @@ func readPost(name string) (Post, error) {
 	// Unknown keys fail the build, so a typo such as "udpated" is never silently dropped.
 	decoder := yaml.NewDecoder(strings.NewReader(metadata))
 	decoder.KnownFields(true)
-	if err := decoder.Decode(&p.PostMetadata); err != nil {
-		return p, fmt.Errorf("%s: metadata: %w", name, err)
+	if err := decoder.Decode(meta); err != nil {
+		return "", fmt.Errorf("%s: metadata: %w", name, err)
 	}
 	if decoder.Decode(&struct{}{}) != io.EOF {
-		return p, fmt.Errorf("%s: metadata: unexpected data after the YAML document", name)
+		return "", fmt.Errorf("%s: metadata: unexpected data after the YAML document", name)
+	}
+	return parts[1], nil
+}
+
+// readPost parses and validates a post; render turns its body into HTML.
+func readPost(name string) (Post, error) {
+	var p Post
+	body, err := readMarkdown(name, &p.PostMetadata, false)
+	if err != nil {
+		return p, err
 	}
 	p.Slug = strings.TrimSuffix(filepath.Base(name), ".md")
 	if !slugPattern.MatchString(p.Slug) {
@@ -237,14 +256,17 @@ func readPost(name string) (Post, error) {
 			return p, fmt.Errorf("%s: updated must be a YYYY-MM-DD date on or after date", name)
 		}
 	}
-	p.body = []byte(parts[1])
-	p.Units = readingUnits(parts[1])
+	p.body = []byte(body)
+	p.Units = readingUnits(body)
 	p.Minutes = max(1, (p.Units+299)/300)
 	return p, nil
 }
 
 // render fills Content and TOC in the post's edition.
 func (p *Post) render(hooks contentHooks) (err error) {
+	if p.NoteNumber > 0 {
+		hooks.lead = &p.Description
+	}
 	if p.Content, p.TOC, err = renderContent(p.Lang.markdown(), p.body, hooks); err != nil && p.File != "" {
 		err = fmt.Errorf("%s: %w", p.File, err)
 	}

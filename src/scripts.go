@@ -48,32 +48,42 @@ func (s pageScripts) For(p Page) template.JS {
 		failed = "failed"
 	}
 	parts := []string{strings.NewReplacer("{{copied}}", copied, "{{failed}}", failed).Replace(s["base"])}
+	var body string
 	if p.Post != nil {
-		if strings.Contains(string(p.Post.Content), ` data-tip="`) {
+		body = string(p.Post.Content)
+	} else if p.Kind == "notes" {
+		var joined strings.Builder
+		for _, note := range p.Posts {
+			joined.WriteString(string(note.Content))
+		}
+		body = joined.String()
+	}
+	if body != "" {
+		if strings.Contains(body, ` data-tip="`) {
 			parts = append(parts, s["tip"])
 		}
-		if strings.Contains(string(p.Post.Content), `<figure class="plotfig"`) && strings.Contains(string(p.Post.Content), ` data-t="`) {
+		if strings.Contains(body, `<figure class="plotfig"`) && strings.Contains(body, ` data-t="`) {
 			parts = append(parts, s["plot"])
 		}
-		if strings.Contains(string(p.Post.Content), `<sup class="cite">`) {
+		if strings.Contains(body, `<sup class="cite">`) {
 			parts = append(parts, s["cite"])
 		}
-		if strings.Contains(string(p.Post.Content), `<div class="ticker"`) {
+		if strings.Contains(body, `<div class="ticker"`) {
 			parts = append(parts, s["ticker"])
 		}
-		if len(p.Post.TOC) > 0 {
+		if p.Kind == "post" && len(p.Post.TOC) > 0 {
 			parts = append(parts, s["toc"])
 		}
-		if strings.Contains(string(p.Post.Content), `<figure class="echart"`) {
+		if strings.Contains(body, `<figure class="echart"`) {
 			parts = append(parts, s["chart-theme"], s["echart"])
 		}
-		if strings.Contains(string(p.Post.Content), `<figure class="widget"`) {
+		if strings.Contains(body, `<figure class="widget"`) {
 			parts = append(parts, s["widget"])
 		}
-		if strings.Contains(string(p.Post.Content), ` data-autoplay>`) {
+		if strings.Contains(body, ` data-autoplay>`) {
 			parts = append(parts, s["video"])
 		}
-		if strings.Contains(string(p.Post.Content), `<details class="cards-deck"`) {
+		if strings.Contains(body, `<details class="cards-deck"`) {
 			parts = append(parts, s["cards"])
 		}
 	}
