@@ -85,6 +85,9 @@ func (b *builder) noteContent(p *Post) template.HTML {
 	z := html.NewTokenizer(strings.NewReader(string(p.Content)))
 	prefix := "n-" + p.Slug + "-"
 	base := &url.URL{Path: b.prefix + p.Path}
+	scope := strings.NewReplacer(` id="`, ` id="`+prefix, `href="#`, `href="#`+prefix, "url(#", "url(#"+prefix)
+	// Math definitions are shared by the whole page, as are #top and #main.
+	shared := strings.NewReplacer(prefix+"MJX-TEX-", "MJX-TEX-", `href="#`+prefix+`top"`, `href="#top"`, `href="#`+prefix+`main"`, `href="#main"`)
 	for {
 		kind := z.Next()
 		if kind == html.ErrorToken {
@@ -96,29 +99,25 @@ func (b *builder) noteContent(p *Post) template.HTML {
 		}
 		raw := string(z.Raw())
 		// Preserve the renderer's SVG casing, entities, quotes and safe HTML.
-		if strings.Contains(raw, ` id="`) || strings.Contains(raw, `href="`) || strings.Contains(raw, "url(#") {
-			raw = strings.ReplaceAll(raw, ` id="`, ` id="`+prefix)
-			raw = strings.ReplaceAll(raw, `href="#`, `href="#`+prefix)
-			raw = strings.ReplaceAll(raw, "url(#", "url(#"+prefix)
-			raw = strings.ReplaceAll(raw, prefix+"MJX-TEX-", "MJX-TEX-")
-			for _, id := range []string{"top", "main"} {
-				raw = strings.ReplaceAll(raw, `href="#`+prefix+id+`"`, `href="#`+id+`"`)
-			}
-			if strings.HasPrefix(raw, "<a ") {
-				for _, attr := range z.Token().Attr {
-					if attr.Key != "href" || strings.HasPrefix(attr.Val, "#") || strings.HasPrefix(attr.Val, "/") {
-						continue
-					}
-					u, err := url.Parse(attr.Val)
-					if err == nil && u.Scheme == "" {
-						raw = strings.Replace(raw, `href="`+html.EscapeString(attr.Val)+`"`, `href="`+html.EscapeString(base.ResolveReference(u).String())+`"`, 1)
-					}
-				}
-			}
+		if strings.HasPrefix(raw, "<a ") {
+			raw = resolveNoteLink(raw, z.Token(), base)
 		}
-		out.WriteString(raw)
+		out.WriteString(shared.Replace(scope.Replace(raw)))
 	}
 	return template.HTML(out.String())
+}
+
+func resolveNoteLink(raw string, token html.Token, base *url.URL) string {
+	for _, attr := range token.Attr {
+		if attr.Key != "href" || strings.HasPrefix(attr.Val, "#") || strings.HasPrefix(attr.Val, "/") {
+			continue
+		}
+		if u, err := url.Parse(attr.Val); err == nil && u.Scheme == "" {
+			link := base.ResolveReference(u).String()
+			return strings.Replace(raw, `href="`+html.EscapeString(attr.Val)+`"`, `href="`+html.EscapeString(link)+`"`, 1)
+		}
+	}
+	return raw
 }
 
 func notesURL(lang *Lang, page int) string {
