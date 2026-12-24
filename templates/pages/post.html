@@ -17,6 +17,7 @@
 </details>
 </div>
 <p class="dek">{{.Post.Description}}</p>
+{{template "rule"}}
 </header>
 {{if .Post.TOC}}<details class="toc-mobile"><summary>{{.UI.TOC}}</summary>{{template "toc" .}}</details>{{end}}
 <div class="article-body">
@@ -31,6 +32,7 @@
 </dl></footer>
 </div>
 {{if or .Previous .Next}}<nav class="post-pagination" aria-label="{{.UI.Adjacent}}">
+{{template "rule"}}
 {{with .Previous}}<a class="previous" rel="prev" href="{{local .Path}}"><span>{{$.UI.Previous}}</span>{{.Title}}</a>{{end}}
 {{with .Next}}<a class="next" rel="next" href="{{local .Path}}"><span>{{$.UI.Next}}</span>{{.Title}}</a>{{end}}
 </nav>{{end}}

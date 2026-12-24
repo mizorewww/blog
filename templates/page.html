@@ -48,6 +48,7 @@
 {{template "main" .}}
 </main>
 <footer class="site-footer">
+{{template "rule"}}
 <nav aria-label="{{.UI.TagsTitle}}">
 <a href="{{local .Lang.Base}}/search/">{{.UI.Search}}</a>
 <a href="{{local .Lang.Base}}/tags/">{{.UI.Tags}}</a>
@@ -64,5 +65,7 @@
 <article class="post-row" data-path="{{.Path}}">
 <time datetime="{{.Date}}">{{.Date}}{{if .NoteNumber}} · {{.Lang.UI.Notes}}{{end}}</time>
 <div><h2><a href="{{local .Path}}">{{.Title}}</a></h2><p class="snippet" hidden></p></div>
+{{template "rule"}}
 </article>
 {{end}}
+{{define "rule"}}<i class="rule" aria-hidden="true"></i>{{end}}

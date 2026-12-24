@@ -6,6 +6,22 @@
 :root[data-theme=dark]{color-scheme:dark;--paper:#13161a;--card:#1a1e24;--ink:#e5e7eb;--body:#cdd2da;--muted:#909aa8;--faint:#646e7c;--line:#2a3038;--bar:#38404b;--green:#9fc191;--accent:#8fb7e8;--wash:#1e242d;--sel:#293d58;--red:#e3846d;--grid:#232932;--c2:#d6a072;--c3:#727869;--clay:#e0896b;--clay-wash:#3b2a23;--clay-ink:#f2a98c;--panel:#1b2027;--node:#272d36;--node-line:#a3aab6;--edge:#808996;--blue:#6f9bd6;--blue-wash:#1e2b3c;--blue-ink:#a9c6ee;--teal:#4fb38a;--teal-wash:#1a3328;--teal-ink:#93d9b9;--orange:#e38a5c;--orange-wash:#3a261b;--orange-ink:#f2b493;--violet:#9a90e6;--violet-wash:#28253c;--violet-ink:#c7c0f5;--stone:#8d8b83;--sky:#7fa9d6;--olive:#9db57e;--kraft:#d4a27f;--fig:#d48aa6;--kw:#c49ae0;--str:#a9c47a;--num:#e8955c;--fn:#82b1e0;--ty:#dcb85a;--tag:#ec8a7a;--esc:#6cc4b8;--attr:#e0a860;--cmt:#8b9184;--ul:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 3' preserveAspectRatio='none'%3E%3Cpath d='M0 1.5 12.5 1.4 25 1.5 37.5 1 50 1.3 62.5 .9 75 .8 87.5 .7 100 .5 112.5 .4 125 .1 137.5 .3 150 .5 162.5 .9 175 1 187.5 1.4 200 1.7L200 2 187.5 1.8 175 1.7 162.5 1.9 150 1.8 137.5 1.6 125 1.7 112.5 1.8 100 1.7 87.5 2 75 2.1 62.5 2.5 50 2.5 37.5 2.6 25 2.5 12.5 2.1 0 1.9Z' fill='%238fb7e8'/%3E%3C/svg%3E");}
 html{scroll-behavior:smooth}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+/* Moving between pages: the old content fades out where it was (base.js renames it main-old, so it
+   doesn't jump to where the new content sits) while the rules slide to their new places, and the new
+   content fades in behind them. The rest of the page (header, frame, footer) fades out over the new
+   one with normal blending: the default additive cross-fade flashes the whole background on any frame
+   where the two opacities don't sum to one. A language switch fades both at once. */
+@media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}
+main{view-transition-name:main}
+.rule{view-transition-class:rule}
+::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-old(root){z-index:1;mix-blend-mode:normal;animation:fade .2s ease-in both reverse}
+::view-transition-group(main){animation:none}
+::view-transition-group(*.rule){animation-duration:.4s;animation-timing-function:cubic-bezier(.4,0,.2,1)}
+::view-transition-old(main),::view-transition-old(main-old){animation:fade .2s ease-in both reverse}
+::view-transition-new(main){animation:fade .3s ease-out .12s both}
+:root:active-view-transition-type(swap)::view-transition-new(main){animation-delay:0s}
+@keyframes fade{from{opacity:0}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 button{font:inherit;color:inherit}
@@ -60,9 +76,18 @@ body:has(.resume) :is(.site-header,.site-footer,.textbtn,.skip,[download]){displ
 .year,.post-row time{font-family:var(--mono);font-weight:400;font-variant-numeric:tabular-nums}
 .year{font-size:16px;color:var(--accent);margin:40px 0 14px}
 .year:first-of-type{margin-top:0}
-.post-row{display:grid;grid-template-columns:12ch minmax(0,1fr);align-items:baseline;gap:0 24px;padding:7px 0}
+.rule{position:absolute;left:0;right:0;bottom:-3px;height:7px;pointer-events:none;z-index:1;background:linear-gradient(var(--line),var(--line)) center/100% 1px no-repeat}
+.rule::before,.rule::after{content:"";position:absolute;top:2px;width:3px;height:3px;background:var(--faint);border-radius:50%}
+.rule::before{left:0}
+.rule::after{right:0}
+.site-footer>.rule,.post-pagination>.rule{top:-3px;bottom:auto}
+.note,.post-row,.site-footer{position:relative}
+.notes .note>.rule{bottom:-29px}
+.post-row>.rule{opacity:.64}
+.post-row{display:grid;grid-template-columns:12ch minmax(0,1fr);align-items:baseline;gap:0 24px;padding:10px 0}
 .archive .post-row{grid-template-columns:56px minmax(0,1fr)}
 .post-row+.month{margin-top:14px}
+.archive .post-row:has(+.month)>.rule{bottom:-10px;opacity:1}
 .post-row time{font-size:13px;color:var(--muted)}
 .post-row :is(h2,h3){font-size:18px;line-height:1.65;overflow-wrap:anywhere;margin:0;font-weight:500}
 .post-row a:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
@@ -516,11 +541,11 @@ mark{background:var(--sel);color:inherit}
 }
 @keyframes progress{to{transform:scaleX(1)}}
 @keyframes reveal{to{opacity:1;visibility:visible}}
-.post-pagination{max-width:none;display:grid;grid-template-columns:1fr 1fr;gap:48px;position:relative;margin:20px 0 0;padding:20px 0 0;border-top:1px solid var(--line)}
+.post-pagination{max-width:none;display:grid;grid-template-columns:1fr 1fr;gap:48px;position:relative;margin:20px 0 0;padding:20px 0 0}
 .post-pagination a{display:flex;flex-direction:column;gap:8px;font-size:16px;line-height:1.7}
 .post-pagination span{font-family:var(--mono);font-size:11px;color:var(--muted)}
 .post-pagination .next{grid-column:2;align-items:flex-end;text-align:right}
-.site-footer{gap:16px;padding:24px 0 0;margin-top:64px;border-top:1px solid var(--line);font-size:13px;line-height:1.7;color:var(--muted)}
+.site-footer{gap:16px;padding:24px 0 0;margin-top:64px;font-size:13px;line-height:1.7;color:var(--muted)}
 .site-footer nav{gap:18px}
 .post-article>.article-header h1{max-width:900px;text-wrap:balance;overflow-wrap:anywhere}
 .post-article>.article-header .dek{max-width:704px}
@@ -532,7 +557,7 @@ mark{background:var(--sel);color:inherit}
 .article-body{display:flex;flex-direction:column;row-gap:24px;padding:30px 0}
 .article-body>.prose{width:100%}
 .toc{display:none}
-.toc-mobile{display:block;position:relative;padding:16px 0;border-block:1px solid var(--line)}
+.toc-mobile{display:block;position:relative;padding:16px 0;border-bottom:1px solid var(--line)}
 .toc-mobile summary{margin:0;min-height:24px;cursor:pointer}
 .toc-mobile ol{margin:12px 0 4px}
 }
@@ -549,6 +574,7 @@ mark{background:var(--sel);color:inherit}
 .post-row time{font-size:12px}
 .post-row :is(h2,h3){font-size:17px}
 .post-row+.month{margin-top:10px}
+.archive .post-row:has(+.month)>.rule{bottom:-8px}
 .article{padding:0}
 .page-head{margin-bottom:24px}
 .page-head h1{font-size:26px}
