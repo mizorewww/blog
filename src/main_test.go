@@ -190,7 +190,7 @@ func TestBuild(t *testing.T) {
 			}
 		}
 		old, _ := os.ReadFile("public/" + tc.base + "about/index.html")
-		if !strings.Contains(string(old), "0; url=https://example.com/notes/"+tc.base+"resume/") {
+		if strings.Contains(string(old), tc.name) || !strings.Contains(string(old), "0; url=https://example.com/notes/"+tc.base+"resume/") {
 			t.Errorf("missing about redirect: %s", old)
 		}
 		if strings.Contains(string(home), tc.name) || strings.Contains(string(enHome), tc.name) {

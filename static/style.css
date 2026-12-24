@@ -41,7 +41,7 @@ h1,.post-row :is(h2,h3),.prose h2,.prose h3,.post-pagination a{font-family:var(-
 .resume h1 span{font-size:19px;white-space:nowrap;color:var(--muted)}
 .resume h2{font-size:14px;font-weight:400;color:var(--accent);margin:36px 0 6px}
 .resume h3{font-family:var(--serif);font-weight:500;font-size:20px;color:var(--ink);margin:0}
-.resume p{margin:6px 0}
+.resume p{margin:6px 0;text-wrap:pretty}
 .contacts,.work-links{display:flex;flex-wrap:wrap;gap:2px 18px;font-size:14px;color:var(--accent)}
 .contacts{margin-top:12px}
 .textbtn{padding:0;border:0;background:none;color:inherit;cursor:pointer}
@@ -51,7 +51,7 @@ h1,.post-row :is(h2,h3),.prose h2,.prose h3,.post-pagination a{font-family:var(-
 @media print{
 :root,:root[data-theme]{color-scheme:light;--paper:#fff;--ink:#111;--body:#222;--muted:#444;--accent:#243f59}
 body:has(.resume) :is(.site-header,.site-footer,.textbtn,.skip,[download]){display:none}
-.shell:has(.resume){width:100%;min-height:0;padding:0}
+.shell:has(.resume){width:100%;min-height:0;padding:14mm 16mm}
 .resume{font-size:11pt;line-height:1.5}
 .resume h2{margin-top:22px}
 .work{break-inside:avoid}
