@@ -1,5 +1,8 @@
 ---
 title: "Profiting from Quiet Crypto Weekends: A Short Strangle Backtest"
+subtitle: "As idle as a painted ship"
+subtitle_source: "Samuel Taylor Coleridge, The Rime of the Ancient Mariner"
+subtitle_url: "https://en.wikisource.org/wiki/Sibylline_Leaves_%28Coleridge%29/The_Rime_of_the_Ancient_Mariner"
 description: "Backtesting a weekend short-strangle options strategy on Deribit public data across 208 weekends (2022-09 to 2026-08): the 35Δ BTC tier returned +1.166 BTC with an 81.3% win rate, while exposing the seller to tail weeks that wiped out more than ten weeks of average gains."
 date: 2026-08-27
 tag: "Trading"

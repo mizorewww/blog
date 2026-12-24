@@ -1,5 +1,8 @@
 ---
 title: "一个利用加密周末低波动盈利的策略"
+subtitle: "却是平流无石处，时时闻说有沉沦。"
+subtitle_source: "杜荀鹤《泾溪》"
+subtitle_url: "https://www.guwendao.net/shiwenv_2b90d75b722a.aspx"
 description: "用 Deribit 公开数据回测一个加密货币期权周末卖方策略：2022-09 至 2026-08 共 208 个周末，BTC 35Δ 档总收益 +1.166 BTC、胜率 81.3%，也出现过单周亏掉十几周平均盈利的尾部事件。"
 date: 2026-08-27
 tag: "交易"
