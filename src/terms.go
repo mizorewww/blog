@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode"
 )
@@ -80,9 +79,7 @@ func (b *builder) indexTerms(e *edition) error {
 	for _, t := range e.tags {
 		t.Lang = e.lang
 	}
-	units := 0
 	for _, p := range e.posts {
-		units += p.Units
 		for _, c := range e.categories {
 			if c.Slug == termSlug(p.Tag) {
 				p.Category = c
@@ -96,19 +93,7 @@ func (b *builder) indexTerms(e *edition) error {
 			}
 		}
 	}
-	e.stats = fmt.Sprintf(e.lang.UI.Stats, len(e.posts), len(e.categories), len(e.tags), wordCount(e.lang, units))
 	return nil
-}
-
-// wordCount abbreviates a reading-unit total the way each language counts.
-func wordCount(lang *Lang, units int) string {
-	switch {
-	case lang.Code == "zh" && units >= 10000:
-		return strconv.FormatFloat(float64(units)/10000, 'f', 1, 64) + " 万"
-	case lang.Code != "zh" && units >= 1000:
-		return strconv.FormatFloat(float64(units)/1000, 'f', 1, 64) + "k"
-	}
-	return strconv.Itoa(units)
 }
 
 // linkTerms pairs categories and tags that represent the same page across editions.

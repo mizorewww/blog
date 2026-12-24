@@ -14,17 +14,17 @@ type Lang struct {
 
 // UI holds the interface text of one edition. Printf verbs take counts.
 type UI struct {
-	Notes, NoNotes, Older, Newer                                                                                string
-	Title, Description, Skip, Nav, Resume, Tags, Search, Categories, Read, Updated, TOC                         string
-	Previous, Next, Adjacent, Elsewhere, Theme, Top, Empty, BackHome                                            string
-	Stats, Count, Category, Tag, TagsTitle, SearchLabel, SearchFound, SearchNone, SearchError, SearchNoJS, Copy string
-	Cite, Download, Name, ResumeDesc, School, Degree, Print                                                     string
-	Interests, Fields, SelectedWork, Article, Code, Model, Glance, Rime, Gdirect                                string
-	Copied, CopyFailed, ListSep                                                                                 string
-	History, Source, License, LicenseText                                                                       string
-	Switch, SwitchLang                                                                                          string
-	NotFoundTitle, LiveChart, WidgetStill, Moved, FigureInPost, BackToText                                      string
-	CardsTitle, CardsMeta, CardsRevealAll, CardsHideAll, CardShowBack, CardExtra                                string
+	Notes, NoNotes, Older, Newer                                                                  string
+	Title, Description, Skip, Nav, Resume, Tags, Search, Categories, Read, Updated, TOC           string
+	Previous, Next, Adjacent, Elsewhere, Theme, Top, Empty, BackHome                              string
+	Category, Tag, TagsTitle, SearchLabel, SearchFound, SearchNone, SearchError, SearchNoJS, Copy string
+	Cite, Download, Name, ResumeDesc, School, Degree, Print                                       string
+	Interests, Fields, SelectedWork, Article, Code, Model, Glance, Rime, Gdirect                  string
+	Copied, CopyFailed, ListSep                                                                   string
+	History, Source, License, LicenseText                                                         string
+	Switch, SwitchLang                                                                            string
+	NotFoundTitle, LiveChart, WidgetStill, Moved, FigureInPost, BackToText                        string
+	CardsTitle, CardsMeta, CardsRevealAll, CardsHideAll, CardShowBack, CardExtra                  string
 }
 
 // markdowns holds one renderer per edition, keyed by Lang.Code.
@@ -60,7 +60,7 @@ var languages = []Lang{
 		Read: "%d 分钟阅读", Updated: "更新于 %s", TOC: "目录",
 		Previous: "← 上一篇", Next: "下一篇 →", Adjacent: "相邻文章", Elsewhere: "其他地方", Theme: "切换深浅色", Top: "回到顶部",
 		Empty: "暂无文章。", BackHome: "← 回到首页",
-		Stats: "%d 篇文章 · %d 个分类 · %d 个标签 · %s字", Count: "%d 篇", Category: "分类", Tag: "标签", TagsTitle: "分类与标签",
+		Category: "分类", Tag: "标签", TagsTitle: "分类与标签",
 		SearchLabel: "标题、正文、标签", SearchFound: "找到 %d 篇", SearchNone: "没有找到结果", SearchError: "搜索暂不可用，请按回车重试。", SearchNoJS: "搜索需要开启 JavaScript。", Copy: "复制",
 		Cite: "引用", Download: "下载", Name: "高泽轩", Resume: "简历", ResumeDesc: "高泽轩（雨夹雪，mizorewww），上海电力大学本科生。研究视觉定位、置信度校准和语言模型蒸馏。", School: "上海电力大学", Degree: "本科生", Print: "打印 / PDF",
 		Interests: "研究方向", Fields: "视觉定位、置信度校准、语言模型蒸馏。", SelectedWork: "代表工作", Article: "文章", Code: "代码", Model: "模型",
@@ -80,7 +80,7 @@ var languages = []Lang{
 		Read: "%d min read", Updated: "Updated %s", TOC: "Contents",
 		Previous: "← Previous", Next: "Next →", Adjacent: "More posts", Elsewhere: "Elsewhere", Theme: "Toggle dark mode", Top: "Back to top",
 		Empty: "No posts yet.", BackHome: "← Home",
-		Stats: "%d posts · %d categories · %d tags · %s words", Count: "%d posts", Category: "Category", Tag: "Tag", TagsTitle: "Categories & tags",
+		Category: "Category", Tag: "Tag", TagsTitle: "Categories & tags",
 		SearchLabel: "Titles, text, tags", SearchFound: "%d found", SearchNone: "Nothing found", SearchError: "Search unavailable. Press Enter to retry.", SearchNoJS: "Search requires JavaScript.", Copy: "copy",
 		Cite: "Cite", Download: "Download", Name: "Zexuan Gao", Resume: "Resume", ResumeDesc: "Zexuan Gao (mizorewww), undergraduate at Shanghai University of Electric Power. Visual grounding, confidence calibration and language model distillation.", School: "Shanghai University of Electric Power", Degree: "Undergraduate", Print: "Print / PDF",
 		Interests: "Research interests", Fields: "Visual grounding, confidence calibration and language model distillation.", SelectedWork: "Selected work", Article: "Article", Code: "Code", Model: "Model",

@@ -24,7 +24,6 @@ type edition struct {
 	lang             *Lang
 	posts, notes     []*Post
 	categories, tags []*Term
-	stats            string
 }
 
 // published reports whether the edition gets pages: the root one always does,
@@ -340,7 +339,11 @@ func (b *builder) writePosts(e *edition) error {
 func (b *builder) writeTerms(e *edition) error {
 	ui := e.lang.UI
 	tagsPath := e.lang.Base + "/tags/"
-	if err := b.page(tagsPath, Page{Lang: e.lang, Title: ui.TagsTitle + " — " + ui.Title, Description: e.stats, Kind: "tags", Categories: e.categories, Tags: e.tags, Switch: b.switchTo(e, "/tags/")}, ""); err != nil {
+	names := []string{ui.TagsTitle}
+	for _, c := range e.categories {
+		names = append(names, c.Name)
+	}
+	if err := b.page(tagsPath, Page{Lang: e.lang, Title: ui.TagsTitle + " — " + ui.Title, Description: strings.Join(names, " · "), Kind: "tags", Categories: e.categories, Tags: e.tags, Switch: b.switchTo(e, "/tags/")}, ""); err != nil {
 		return err
 	}
 	b.sitemap.URLs = append(b.sitemap.URLs, Location{b.site.URL + escapePath(tagsPath), newestOf(e.posts)})
@@ -349,15 +352,19 @@ func (b *builder) writeTerms(e *edition) error {
 		terms []*Term
 	}{{ui.Category, e.categories}, {ui.Tag, e.tags}} {
 		for _, t := range group.terms {
-			count := fmt.Sprintf(ui.Count, len(t.Posts))
+			titles := []string{t.Name}
+			for _, p := range t.Posts[:min(2, len(t.Posts))] {
+				titles = append(titles, p.Title)
+			}
+			description := strings.Join(titles, " · ")
 			sw := b.switchTo(e, "/tags/")
 			if t.Translation != nil {
 				sw = &Link{t.Translation.Lang.HTML, t.Translation.Path, e.lang.UI.Switch}
 			}
-			if err := b.page(t.Path, Page{Lang: e.lang, Title: t.Name + " — " + ui.Title, Description: group.kind + " · " + t.Name + " · " + count, Kind: "term", TermKind: group.kind, Term: t, Posts: t.Posts, Switch: sw}, ""); err != nil {
+			if err := b.page(t.Path, Page{Lang: e.lang, Title: t.Name + " — " + ui.Title, Description: description, Kind: "term", TermKind: group.kind, Term: t, Posts: t.Posts, Switch: sw}, ""); err != nil {
 				return err
 			}
-			b.feed(e.lang, t.Path+"feed.xml", t.Name+" — "+ui.Title, count, t.Posts)
+			b.feed(e.lang, t.Path+"feed.xml", t.Name+" — "+ui.Title, description, t.Posts)
 			b.sitemap.URLs = append(b.sitemap.URLs, Location{b.site.URL + escapePath(t.Path), newestOf(t.Posts)})
 		}
 	}

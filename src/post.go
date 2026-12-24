@@ -40,19 +40,19 @@ type PostMetadata struct {
 
 type Post struct {
 	PostMetadata
-	Slug, Path, File           string
-	Lang                       *Lang
-	Content                    template.HTML
-	Minutes, Units, NoteNumber int
-	Untitled                   bool
-	TOC                        []Heading
-	Category                   *Term
-	Terms                      []*Term
-	History                    []Commit
-	Source                     string
-	Translation                *Post
-	body                       []byte // Markdown after the metadata
-	scripted                   string // text the post's widgets draw, for its font subsets
+	Slug, Path, File    string
+	Lang                *Lang
+	Content             template.HTML
+	Minutes, NoteNumber int
+	Untitled            bool
+	TOC                 []Heading
+	Category            *Term
+	Terms               []*Term
+	History             []Commit
+	Source              string
+	Translation         *Post
+	body                []byte // Markdown after the metadata
+	scripted            string // text the post's widgets draw, for its font subsets
 }
 
 // Modified is the last substantive edit, for dateModified and sitemap lastmod.
@@ -257,8 +257,7 @@ func readPost(name string) (Post, error) {
 		}
 	}
 	p.body = []byte(body)
-	p.Units = readingUnits(body)
-	p.Minutes = max(1, (p.Units+299)/300)
+	p.Minutes = max(1, (readingUnits(body)+299)/300)
 	return p, nil
 }
 

@@ -492,7 +492,7 @@ mark{background:var(--sel);color:inherit}
 .colophon dl>div{display:grid;grid-template-columns:64px minmax(0,1fr);gap:16px}
 .colophon dt{font-family:var(--mono);font-size:11px;line-height:2.15;color:var(--muted)}
 .colophon dd{margin:0}
-.colophon dd>a,.page-head .dek a{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.colophon dd>a{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .colophon a{color:var(--accent)}
 .colophon a:hover{color:var(--ink)}
 .colophon summary{cursor:pointer;width:fit-content}
