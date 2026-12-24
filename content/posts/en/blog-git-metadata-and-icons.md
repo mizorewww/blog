@@ -1,5 +1,8 @@
 ---
 title: "New Blog Features: Language Icons, Source Quotes, Tickers, and Charts"
+subtitle: "Omit needless words."
+subtitle_source: "William Strunk Jr., The Elements of Style"
+subtitle_url: "https://www.gutenberg.org/files/37134/37134-h/37134-h.htm#Rule_13"
 description: "Authoring features added during the old Next.js + MDX blog era—code block language icons, GitHub source and diff embeds, TradingView ticker shortcodes, and ECharts blocks—and how they work at build time."
 date: 2026-06-22
 tag: "Tinkering"

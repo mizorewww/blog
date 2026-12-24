@@ -1,5 +1,8 @@
 ---
 title: "博客新功能：语言图标、源码引用、行情与图表"
+subtitle: "言以载事，而文以饰言"
+subtitle_source: "欧阳修《代人上王枢密求先集序书》"
+subtitle_url: "https://zh.wikisource.org/zh-hans/代人上王樞密求先集序書"
 description: "旧博客（Next.js + MDX）时期加的写作功能：代码块语言图标、GitHub 源码与 diff 引用、TradingView 行情短语法和 ECharts 图表，以及它们在构建时的实现。"
 date: 2026-06-22
 tag: "折腾"
