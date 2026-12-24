@@ -492,6 +492,20 @@ func TestMath(t *testing.T) {
 	}
 }
 
+func TestStatsCurrency(t *testing.T) {
+	got, err := renderStats("stats", []string{`Cost | $1.43 | Pre-run estimate was $1.00–$1.50 \| USD`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, `<dt>Cost</dt><dd>$1.43</dd><dd class="s">Pre-run estimate was $1.00–$1.50 | USD</dd>`) {
+		t.Errorf("currency merged the value and its detail: %s", got)
+	}
+	cells := dataCells(`x | $|x|$ | y`)
+	if len(cells) != 3 || cells[1] != "$|x|$" {
+		t.Errorf("formula split across cells: %q", cells)
+	}
+}
+
 func TestDataTable(t *testing.T) {
 	body, _, err := render([]byte("```data title=\"Sharpe <x>\" bars=\"BTC\" mark=\"Δ0.35\" note=\"周频\"\nDelta | BTC | 说明\n--- | ---: | ---\nΔ0.05 | −1.00 | <b>\nΔ0.35 | 3.00 | —\n```\n"), nil)
 	if err != nil {

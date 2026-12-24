@@ -173,6 +173,11 @@ func (dr dataRenderer) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
 }
 
 func dataCells(line string) []string {
+	return splitCells(line, true)
+}
+
+// Stats contain plain text. In tables, a pipe inside $...$ belongs to the formula.
+func splitCells(line string, allowMath bool) []string {
 	line = strings.TrimSpace(line)
 	if len(line) >= 2 && strings.HasPrefix(line, "|") && strings.HasSuffix(line, "|") && !strings.HasSuffix(line, `\|`) {
 		line = line[1 : len(line)-1]
@@ -185,20 +190,20 @@ func dataCells(line string) []string {
 			i++
 			continue
 		}
-		if line[i] == '$' {
+		if allowMath && line[i] == '$' {
 			inMath = !inMath
 			continue
 		}
 		if line[i] == '|' && !inMath {
-			cells = append(cells, unescapeOutsideMath(strings.TrimSpace(line[start:i])))
+			cells = append(cells, unescapeOutsideMath(strings.TrimSpace(line[start:i]), allowMath))
 			start = i + 1
 		}
 	}
-	cells = append(cells, unescapeOutsideMath(strings.TrimSpace(line[start:])))
+	cells = append(cells, unescapeOutsideMath(strings.TrimSpace(line[start:]), allowMath))
 	return cells
 }
 
-func unescapeOutsideMath(cell string) string {
+func unescapeOutsideMath(cell string, allowMath bool) string {
 	if !strings.Contains(cell, `\|`) {
 		return cell
 	}
@@ -215,7 +220,7 @@ func unescapeOutsideMath(cell string) string {
 			i++
 			continue
 		}
-		if cell[i] == '$' {
+		if allowMath && cell[i] == '$' {
 			inMath = !inMath
 		}
 		b.WriteByte(cell[i])

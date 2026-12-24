@@ -97,7 +97,7 @@ func renderStats(info string, lines []string) (string, error) {
 			name, rest := splitStatsGroup(strings.TrimSpace(line[3:]))
 			groups = append(groups, statsGroup{name: name, rest: rest, hasHeader: true})
 		default:
-			cells := dataCells(line)
+			cells := splitCells(line, false)
 			if len(cells) < 2 || len(cells) > 3 {
 				return "", fmt.Errorf("%q: write label | value | detail", line)
 			}
