@@ -1,5 +1,8 @@
 ---
 title: "Glance: Eight Questions in One Forward Pass—and the Nerve to Say “Not There”"
+subtitle: "I see nobody on the road"
+subtitle_source: "Lewis Carroll, Through the Looking-Glass"
+subtitle_url: "https://www.gutenberg.org/files/12/12-h/12-h.htm#link2HCH0007"
 description: "Answering a batch of questions on an image in a single forward pass, with a probability on every answer—including “not present.” Plus three surprises along the way: refusal is chosen by the decoder, trustworthy “not present” comes from data, and video agents lose at seeing."
 date: 2026-11-18
 tag: "Tech"

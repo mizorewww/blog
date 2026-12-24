@@ -1,5 +1,8 @@
 ---
 title: "Glance：一眼问完八个问题，而且敢说“不在”"
+subtitle: "空山不见人，但闻人语响。"
+subtitle_source: "王维《鹿柴》"
+subtitle_url: "https://zh.wikisource.org/zh-hans/%E9%B9%BF%E6%9F%B4_%28%E7%8E%8B%E7%B6%AD%29"
 description: "一次前向回答一张图上的一串问题，每个答案都带概率，包括“不在”。还有路上撞见的三件意外：拒答是解码器选的，可信的“不在”靠数据，视频 agent 输在“看”。"
 date: 2026-11-18
 tag: "技术"
