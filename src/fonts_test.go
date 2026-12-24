@@ -24,7 +24,7 @@ var fontRules = []string{
 	`.year,.post-row time { font-family:var(--mono); font-weight:400 }`,
 	`.post-row :is(h2,h3) { font-weight:500 }`,
 	`.tags { font-family:var(--mono) }`,
-	`.post-row .snippet { font-family:var(--cjk),"Blog Search","PingFang SC",sans-serif }`,
+	`.post-row .snippet { font-family:var(--sans-primary),"Blog Search","PingFang SC",sans-serif }`,
 	`.search-form input { font:16px/1.4 "Maple Mono",var(--cjk),"Blog Search",sans-serif }`,
 	`.search-status { font-family:"Maple Mono",var(--cjk),"Blog Search",monospace }`,
 	`.terms h2 { font-family:var(--mono); font-weight:400 }`,
