@@ -162,7 +162,7 @@ func (b *builder) prepare() error {
 		"css":         func() template.CSS { return css },
 		"local":       func(p string) string { return b.prefix + p },
 		"jsonld":      structuredData,
-		"join":        strings.Join,
+		"count":       formatCount,
 		"asset":       func(p string) string { return b.prefix + "/static/" + b.version + "/" + p },
 		"noteContent": b.noteContent,
 		"anchors":     withAnchors,

@@ -38,6 +38,7 @@ type Page struct {
 	Older, Newer                   string
 	BibTeX                         string
 	PublicKey                      string
+	Projects                       githubProjects
 	Site                           Site
 	Lang                           *Lang
 	UI                             UI

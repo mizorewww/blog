@@ -192,8 +192,7 @@ func TestBuild(t *testing.T) {
 			}
 		}
 		for _, s := range []string{
-			"PrismShadow", "penguin-harness/pull/2382", "penguin-harness/pull/2398",
-			"laya-mlx", "laya-coreml", "mizorewww/Rayon", "gpui-kit/pull/4399",
+			"PrismShadow", `class="projects"`, "/stargazers", "/commits/?author=mizorewww",
 			"t.me/+skT95sLJe9xhZDc1", "mailto:aac6fef@gmail.com", "buymeacoffee.com/mizorewww",
 			`id="pgp">-----BEGIN PGP PUBLIC KEY BLOCK-----`, `href="/notes/pgp.asc"`,
 			`data-copy="evm"`, `data-copy="pgp"`, `id="s-contact"`, `id="s-support"`,

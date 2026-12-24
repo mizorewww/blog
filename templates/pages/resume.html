@@ -1,66 +1,47 @@
 {{define "main"}}
-<svg class="about-sprite" width="0" height="0" aria-hidden="true">
-<symbol id="i-github" viewBox="0 0 24 24"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></symbol>
-<symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></symbol>
-<symbol id="i-rss" viewBox="0 0 24 24"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></symbol>
-<symbol id="i-send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
-<symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></symbol>
-<symbol id="i-mail" viewBox="0 0 24 24"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/></symbol>
-<symbol id="i-key" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
-<symbol id="i-coffee" viewBox="0 0 24 24"><path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/></symbol>
-<symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
-</svg>
 <article class="resume" data-done="{{.UI.Copied}}" data-error="{{.UI.CopyFailed}}">
 <header class="about-head">
-<img class="about-avatar" src="{{local "/static/avatar.webp"}}" alt="" width="64" height="64">
-<div>
 <h1>{{.UI.Name}} <span>a.k.a. {{.UI.Title}}</span></h1>
-<p class="school"><a href="https://www.shiep.edu.cn">{{.UI.School}}</a> · {{.UI.Degree}}</p>
-<p class="bio">{{.UI.Bio}}</p>
+<p><a href="https://www.shiep.edu.cn">{{.UI.School}}</a> · {{.UI.Degree}}</p>
+<p>PrismShadow · {{.UI.Internship}}</p>
 <div class="about-links" id="s-elsewhere">
-{{range .Site.SameAs}}{{if ne (profile .) "Telegram"}}<a href="{{.}}" rel="me">{{if or (eq (profile .) "GitHub") (eq (profile .) "X")}}<svg class="about-icon" aria-hidden="true"><use href="{{if eq (profile .) "GitHub"}}#i-github{{else}}#i-at{{end}}"/></svg>{{end}}{{profile .}}</a>{{end}}{{end}}
+{{range .Site.SameAs}}{{if ne (profile .) "Telegram"}}<a href="{{.}}" rel="me">{{profile .}}</a>{{end}}{{end}}
 <a href="#s-contact">{{.UI.Contact}}</a>
 <button class="textbtn" type="button" id="print">{{.UI.Print}}</button>
 </div>
-<div class="print-url">{{.Site.Email}} · {{bare .Site.URL}} · github.com/mizorewww</div>
-</div>
+<div class="print-url">{{.Site.Email}} · {{bare .Site.URL}} · github.com/{{.Site.Author}}</div>
 </header>
-<section class="about-section">
-<h2>{{.UI.Experience}}</h2>
-<div class="experience">
-<h3>PrismShadow <span>{{.UI.Role}}</span></h3>
-<p><a href="https://github.com/Prism-Shadow/penguin-harness">PenguinHarness</a> · {{.UI.Harness}}</p>
-<p>{{.UI.Latency}} <a class="pr" href="https://github.com/Prism-Shadow/penguin-harness/pull/2382">#2382</a></p>
-<p>{{.UI.HistoryRead}} <a class="pr" href="https://github.com/Prism-Shadow/penguin-harness/pull/2398">#2398</a></p>
-</div>
+<section class="projects" aria-labelledby="contributions">
+<table aria-labelledby="contributions">
+<thead><tr><th scope="col"><h2 id="contributions">{{.UI.Contributions}}</h2></th><th scope="col" class="commits">{{.UI.MyCommits}}</th><th scope="col" class="stars" lang="en">Stars</th></tr></thead>
+<tbody>{{range .Projects.Contributions}}
+<tr>
+<th scope="row"><a href="https://github.com/{{.Repo}}"><span class="owner">{{.Owner}}<span>/</span></span>{{.Name}}</a></th>
+<td><a href="https://github.com/{{.Repo}}/commits/?author={{$.Site.Author}}">{{count .Commits}}</a></td>
+{{template "stars" .}}
+</tr>{{end}}</tbody>
+</table>
 </section>
-<section class="about-section">
-<h2>{{.UI.OpenSource}}</h2>
-<div class="experience">
-<h3><a href="https://github.com/mizorewww/laya-mlx">Laya-MLX</a> / <a href="https://github.com/mizorewww/laya-coreml">Laya-CoreML</a> <span>{{.UI.AuthorRole}}</span></h3>
-<p>{{.UI.Laya}}</p>
-<h3><a href="https://github.com/mizorewww/Rayon">Rayon</a> <span>{{.UI.AuthorRole}}</span></h3>
-<p>{{.UI.Rayon}}</p>
-<h3><a href="https://github.com/longbridge/gpui-kit">GPUI Kit</a> <span>{{.UI.Contributor}}</span></h3>
-<p>{{.UI.GPUI}} <a class="pr" href="https://github.com/longbridge/gpui-kit/pull/4399">#4399</a></p>
-</div>
-</section>
-<section class="about-section">
-<h2>{{.UI.Skills}}</h2>
-<p class="skills">{{join .UI.Fields " · "}}</p>
+<section class="projects" aria-labelledby="personal">
+<table aria-labelledby="personal">
+<thead><tr><th scope="col"><h2 id="personal">{{.UI.Personal}}</h2></th><th scope="col" class="stars" lang="en">Stars</th></tr></thead>
+<tbody>{{range .Projects.Personal}}
+<tr>
+<th scope="row"><a href="https://github.com/{{.Repo}}">{{.Name}}</a></th>
+{{template "stars" .}}
+</tr>{{end}}</tbody>
+</table>
 </section>
 <section class="about-section" aria-labelledby="s-contact">
 <h2 id="s-contact">{{.UI.Contact}}</h2>
 <dl class="about-dl">
-<dt><svg class="about-icon" aria-hidden="true"><use href="#i-send"/></svg>Telegram</dt>
-<dd><a href="https://t.me/aac6fef" rel="me">t.me/aac6fef</a></dd>
-<dt><svg class="about-icon" aria-hidden="true"><use href="#i-users"/></svg>{{.UI.Group}}</dt>
-<dd><a href="https://t.me/+skT95sLJe9xhZDc1">{{.UI.JoinGroup}}</a></dd>
-<dt><svg class="about-icon" aria-hidden="true"><use href="#i-mail"/></svg>{{.UI.EmailLabel}}</dt>
-<dd class="about-emails"><a href="mailto:aac6fef@gmail.com">aac6fef@gmail.com</a><span class="sep" aria-hidden="true">·</span><a href="mailto:{{.Site.Email}}">{{.Site.Email}}</a></dd>
-<dt><svg class="about-icon" aria-hidden="true"><use href="#i-rss"/></svg>RSS</dt>
-<dd class="about-emails"><a href="{{local .Lang.Base}}/feed.xml">Blog</a><span class="sep" aria-hidden="true">·</span><a href="{{local .Lang.Base}}/notes/feed.xml">{{.UI.Notes}}</a></dd>
-<dt><svg class="about-icon" aria-hidden="true"><use href="#i-key"/></svg>PGP</dt>
+<dt>{{.UI.EmailLabel}}</dt>
+<dd><a href="mailto:{{.Site.Email}}">{{.Site.Email}}</a><a href="mailto:aac6fef@gmail.com">aac6fef@gmail.com</a></dd>
+<dt>Telegram</dt>
+<dd><a href="https://t.me/aac6fef" rel="me">@aac6fef</a><a href="https://t.me/+skT95sLJe9xhZDc1">{{.UI.Group}}</a></dd>
+<dt>RSS</dt>
+<dd><a href="{{local .Lang.Base}}/feed.xml">Blog</a><a href="{{local .Lang.Base}}/notes/feed.xml">{{.UI.Notes}}</a></dd>
+<dt>PGP</dt>
 <dd>
 <span class="about-mono">57D7 F6DD 93E5 F4B6 F0FD 8C2B 0161 BB7D 23FB 7918</span>
 <div class="about-actions">
@@ -69,14 +50,9 @@
 <a href="{{local "/pgp.asc"}}" download>{{.UI.DownloadKey}}</a>
 </div>
 </dd>
-</dl>
-</section>
-<section class="about-section" aria-labelledby="s-support">
-<h2 id="s-support">{{.UI.Support}}</h2>
-<dl class="about-dl">
-<dt><svg class="about-icon" aria-hidden="true"><use href="#i-coffee"/></svg>{{.UI.CoffeeLabel}}</dt>
-<dd><a href="https://buymeacoffee.com/mizorewww">Buy me a coffee</a></dd>
-<dt><svg class="about-icon" aria-hidden="true"><use href="#i-wallet"/></svg>EVM</dt>
+<dt id="s-support">{{.UI.Support}}</dt>
+<dd><a href="https://github.com/sponsors/{{.Site.Author}}">GitHub Sponsors</a><a href="https://buymeacoffee.com/mizorewww">Buy Me a Coffee</a></dd>
+<dt>EVM</dt>
 <dd>
 <span class="about-mono" id="evm">0xea169FFfF00034DB719107A2d7F02C427E8BBaE3</span>
 <span class="about-hint">{{.UI.EVMHint}}</span>
@@ -86,3 +62,4 @@
 </section>
 </article>
 {{end}}
+{{define "stars"}}<td><a href="https://github.com/{{.Repo}}/stargazers">{{count .Stars}}</a></td>{{end}}
