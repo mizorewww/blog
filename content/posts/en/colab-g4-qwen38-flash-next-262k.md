@@ -1,5 +1,8 @@
 ---
 title: "One-Click Qwen3.8-Flash-Next (262K Context) on Google Colab G4"
+subtitle: "I contain multitudes."
+subtitle_source: "Walt Whitman, Song of Myself, 51"
+subtitle_url: "https://poets.org/poem/song-myself-51"
 description: "Deploy dealignai/Qwen3.8-Flash-Next-CYBERSECURITY-NVFP4 on a single Colab G4 (RTX PRO 6000 Blackwell 96GB) using the colab CLI with MTP speculative decoding (130–176 tok/s) and a 262K context window, exposed via Cloudflare Tunnel to your local pi client in four copy-paste steps."
 date: 2026-11-10
 tag: "Tech"

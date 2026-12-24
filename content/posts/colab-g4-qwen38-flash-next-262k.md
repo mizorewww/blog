@@ -1,5 +1,8 @@
 ---
 title: "在 Google Colab G4 上一键跑 Qwen3.8-Flash-Next (262K 上下文)"
+subtitle: "窗含西岭千秋雪"
+subtitle_source: "杜甫《绝句》"
+subtitle_url: "https://zh.wikisource.org/zh-hans/%E7%B5%95%E5%8F%A5_%28%E5%85%A9%E5%80%8B%E9%BB%83%E9%B8%9D%E9%B3%B4%E7%BF%A0%E6%9F%B3%29"
 description: "用 colab CLI 在单张 Colab G4 (RTX PRO 6000 Blackwell 96GB) 上一键部署 dealignai/Qwen3.8-Flash-Next-CYBERSECURITY-NVFP4，开启 MTP 投机解码（130~176 tok/s）与 262K 上下文，并通过 Cloudflare Tunnel 接入本地 pi 使用。复制粘贴四步走完。"
 date: 2026-11-10
 tag: "技术"
