@@ -1,5 +1,5 @@
 #!/bin/sh
-# Lighthouse performance (mobile, simulated) for the home page, search and
+# Lighthouse performance (mobile, simulated) for home, search, both profiles and
 # every post of a running preview; exits non-zero when one scores below
 # MIN_SCORE. The JSON reports go to $OUT (a temporary directory by default).
 # Each page's score is the median of RUNS runs, since single
@@ -13,7 +13,7 @@ out=${OUT:-$(mktemp -d)}
 mkdir -p "$out"
 # node require()s each report: a relative path would be read as a package name.
 out=$(cd "$out" && pwd)
-paths="/ /search/ $(grep -o '<loc>[^<]*/posts/[^<]*</loc>' public/sitemap.xml | sed 's#<loc>[a-z]*://[^/]*##; s#</loc>##')"
+paths="/ /search/ /resume/ /en/resume/ $(grep -o '<loc>[^<]*/posts/[^<]*</loc>' public/sitemap.xml | sed 's#<loc>[a-z]*://[^/]*##; s#</loc>##')"
 failed=0
 for path in $paths; do
   scores=""

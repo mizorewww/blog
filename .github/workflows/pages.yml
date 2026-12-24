@@ -42,7 +42,7 @@ jobs:
         run: |
           uv run --no-project scripts/test_github_stats.py
           before=$(jq -c . templates/github.json)
-          if ! uv run --no-project scripts/github_stats.py; then
+          if ! timeout 150s uv run --no-project scripts/github_stats.py; then
             if [ "$GITHUB_EVENT_NAME" = schedule ]; then exit 1; fi
             echo "::warning::GitHub stats unavailable, using the last snapshot"
           fi
@@ -151,6 +151,7 @@ jobs:
   # Reports performance regressions on every push. It runs beside the deploy
   # rather than gating it: shared runners make single scores noisy.
   lighthouse:
+    needs: profile
     if: github.event_name != 'schedule'
     name: Lighthouse (mobile)
     runs-on: ubuntu-latest
@@ -196,8 +197,11 @@ jobs:
       - name: Install CJK system fonts
         run: sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk
 
-      - name: Measure every post
+      - name: Measure the site with the deployed project data
+        env:
+          PROFILE: ${{ needs.profile.outputs.data }}
         run: |
+          jq -e . <<< "$PROFILE" > templates/github.json
           go build -o blog ./src
           ./blog -url http://localhost:8080 -serve localhost:8080 &
           for _ in $(seq 30); do curl -sf http://localhost:8080/ >/dev/null && break; sleep 1; done
