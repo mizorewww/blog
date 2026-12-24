@@ -9,6 +9,15 @@ type Work struct {
 	Name, Summary, Code, Model, Article, ArticleLang string
 }
 
+func (e *edition) publishedPost(slug string) *Post {
+	for _, p := range e.posts {
+		if p.Slug == slug && !p.Draft {
+			return p
+		}
+	}
+	return nil
+}
+
 // A translated resume can point to the original when a post is only in Chinese.
 func (b *builder) selectedWork(e *edition) []Work {
 	ui := e.lang.UI
@@ -19,17 +28,13 @@ func (b *builder) selectedWork(e *edition) []Work {
 	}
 	for i, w := range entries {
 		entries[i].Article = ""
-		for _, ed := range []*edition{e, b.editions[0]} {
-			for _, p := range ed.posts {
-				if p.Slug == w.Article && !p.Draft {
-					entries[i].Article = p.Path
-					entries[i].ArticleLang = p.Lang.HTML
-					break
-				}
-			}
-			if entries[i].Article != "" {
-				break
-			}
+		post := e.publishedPost(w.Article)
+		if post == nil && e != b.editions[0] {
+			post = b.editions[0].publishedPost(w.Article)
+		}
+		if post != nil {
+			entries[i].Article = post.Path
+			entries[i].ArticleLang = post.Lang.HTML
 		}
 	}
 	return entries
