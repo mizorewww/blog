@@ -9,18 +9,12 @@
 :root:lang(en){--serif:"Latin Quotes",var(--cjk-serif),serif}
 html{scroll-behavior:smooth}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-/* Moving between pages: the old content fades out where it was (base.js renames it main-old, so it
-   doesn't jump to where the new content sits) while the rules slide to their new places, and the new
-   content fades in behind them. The rest of the page (header, frame, footer) fades out over the new
-   one with normal blending: the default additive cross-fade flashes the whole background on any frame
-   where the two opacities don't sum to one. A language switch fades both at once. */
+/* Fade the two snapshots in place, including back/forward navigation. */
 @media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}
 main{view-transition-name:main}
-.rule{view-transition-class:rule}
 ::view-transition-new(root){animation:none;mix-blend-mode:normal}
 ::view-transition-old(root){z-index:1;mix-blend-mode:normal;animation:fade .2s ease-in both reverse}
 ::view-transition-group(main){animation:none}
-::view-transition-group(*.rule){animation-duration:.4s;animation-timing-function:cubic-bezier(.4,0,.2,1)}
 ::view-transition-old(main),::view-transition-old(main-old){animation:fade .2s ease-in both reverse}
 ::view-transition-new(main){animation:fade .3s ease-out .12s both}
 :root:active-view-transition-type(swap)::view-transition-new(main){animation-delay:0s}
@@ -45,7 +39,7 @@ h1,.post-row :is(h2,h3),.prose h2,.prose h3,.post-pagination a{font-family:var(-
 .brand img{border-radius:50%}
 .site-header nav{gap:24px;font-size:15px;color:var(--muted)}
 .site-header nav a{line-height:2}
-.site-header nav [aria-current]{color:var(--ink);text-decoration:underline;text-decoration-color:var(--primary);text-decoration-thickness:2px;text-underline-offset:6px}
+.site-header nav [aria-current]{color:var(--ink)}
 .theme{display:grid;place-items:center;padding:7px;margin:-7px;border:0;background:none;color:inherit;cursor:pointer}
 .theme{color:var(--accent)}
 .theme svg path{fill:var(--primary)}
@@ -121,7 +115,7 @@ h1,.post-row :is(h2,h3),.prose h2,.prose h3,.post-pagination a{font-family:var(-
 }
 @media print{
 :root,:root[data-theme]{color-scheme:light;--paper:#fff;--ink:#111;--body:#222;--muted:#444;--accent:#243f59}
-body:has(.resume) :is(.site-header,.site-footer,.skip,.about-avatar,.about-links,.about-section:has(.about-dl),.rule){display:none}
+body:has(.resume) :is(.site-header,.site-footer,.skip,.about-avatar,.about-links,.about-section:has(.about-dl)){display:none}
 .shell:has(.resume){width:100%;min-height:0;padding:12mm 15mm}
 .resume{font-size:10.5pt;line-height:1.55}
 .about-head{display:block;padding-bottom:15px}
@@ -135,24 +129,11 @@ body:has(.resume) :is(.site-header,.site-footer,.skip,.about-avatar,.about-links
 .year,.post-row time{font-family:var(--mono);font-weight:400;font-variant-numeric:tabular-nums}
 .year{font-size:16px;color:var(--accent);margin:40px 0 14px}
 .year:first-of-type{margin-top:0}
-.rule{position:absolute;left:0;right:0;bottom:-3px;height:7px;pointer-events:none;z-index:1;background:linear-gradient(var(--line),var(--line)) center/100% 1px no-repeat}
-.rule::before,.rule::after{content:"";position:absolute;top:2px;width:3px;height:3px;background:var(--faint);border-radius:50%}
-.rule::before{left:0;background:var(--primary)}
-.rule::after{right:0;background:var(--secondary)}
-.site-footer>.rule,.post-pagination>.rule{top:-3px;bottom:auto}
-.note,.post-row,.site-footer{position:relative}
-.notes .note>.rule{bottom:-29px}
-/* These strokes only belong to the snapshots used for navigation. */
-:is(.post-row,.article-header)>.rule{display:none;view-transition-class:rule guide}
-.turning :is(.post-row,.article-header)>.rule{display:block}
-::view-transition-new(*.guide){animation:fade .14s ease-in .24s reverse both}
 .post-row{display:grid;grid-template-columns:12ch minmax(0,1fr);align-items:baseline;gap:0 24px;padding:7px 0}
 .archive .post-row{grid-template-columns:56px minmax(0,1fr)}
 .post-row+.month{margin-top:14px}
-.archive .post-row:has(+.month)>.rule{bottom:-10px}
 .post-row time{font-size:13px;color:var(--muted)}
 .post-row :is(h2,h3){font-size:18px;line-height:1.65;overflow-wrap:anywhere;margin:0;font-weight:500}
-.post-row a:hover{text-decoration:underline;text-decoration-color:var(--secondary);text-decoration-thickness:1px;text-underline-offset:4px}
 .tags{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 16px;font-family:var(--mono);font-size:12px;color:var(--muted)}
 .post-row .snippet{margin:6px 0 10px;line-height:1.8;font-family:var(--cjk),"Blog Search","PingFang SC",sans-serif;font-size:14px;color:var(--body);overflow-wrap:anywhere}
 mark{background:var(--sel);color:inherit}
@@ -638,7 +619,6 @@ mark{background:var(--sel);color:inherit}
 .post-row time{font-size:12px}
 .post-row :is(h2,h3){font-size:17px}
 .post-row+.month{margin-top:10px}
-.archive .post-row:has(+.month)>.rule{bottom:-8px}
 .article{padding:0}
 .page-head{margin-bottom:24px}
 .page-head h1{font-size:26px}

@@ -19,38 +19,15 @@ document.querySelector(".theme").addEventListener("click", () => {
   try { localStorage.setItem("theme", root.dataset.theme) } catch {}
 });
 
-// Page transitions (style.css): the rules on screen are named top to bottom,
-// so each slides to its place on the next page. A rule without a partner
-// merges into, or splits from, the nearest one. Switching language cross-fades.
-// The leaving page's main is renamed so it fades where it is.
-const rules = (transition, old) => {
-  root.classList.add("turning");
-  const reset = () => root.classList.remove("turning");
-  transition.finished.then(reset, reset);
-  document.querySelector("main").style.viewTransitionName = old ? "main-old" : "";
-  const all = [...document.querySelectorAll(".rule")];
-  all.forEach(r => r.style.viewTransitionName = "");
-  return all.map(r => [r, r.getBoundingClientRect()]).filter(([, b]) => b.height && b.bottom > 0 && b.top < innerHeight).map(([r, b], i) => {
-    r.style.viewTransitionName = "rule-" + i;
-    return [b.left, b.top];
-  });
-};
+// Keep each page's text in place while it fades. Cross-fade translations.
+const main = document.querySelector("main");
 addEventListener("pageswap", e => {
-  if (!e.viewTransition) return;
-  try { sessionStorage.setItem("rules", JSON.stringify(rules(e.viewTransition, true))) } catch {}
+  if (e.viewTransition) main.style.viewTransitionName = "main-old";
 });
-addEventListener("pagereveal", async e => {
-  const t = e.viewTransition;
-  if (!t) return;
-  const from = window.navigation?.activation?.from?.url, other = document.querySelector("a[hreflang]");
-  if (from && other && new URL(from).pathname == new URL(other.href).pathname) t.types?.add("swap");
-  let was = [];
-  try { was = JSON.parse(sessionStorage.getItem("rules")) || [] } catch {}
-  const now = rules(t, false);
-  if (!was.length || !now.length) return;
-  try { await t.ready } catch { return }
-  const near = (list, y) => list.reduce((a, b) => Math.abs(b[1] - y) < Math.abs(a[1] - y) ? b : a);
-  const slide = (i, a, b) => root.animate({ transform: [a, b].map(([x, y]) => `translate(${x}px,${y}px)`) }, { duration: 400, easing: "cubic-bezier(.4,0,.2,1)", fill: "both", pseudoElement: `::view-transition-group(rule-${i})` });
-  was.forEach((p, i) => i >= now.length && slide(i, p, near(now, p[1])));
-  now.forEach((p, i) => i >= was.length && slide(i, near(was, p[1]), p));
+addEventListener("pagereveal", e => {
+  main.style.viewTransitionName = "";
+  if (!e.viewTransition) return;
+  const from = window.navigation?.activation?.from?.url;
+  const other = document.querySelector("a[hreflang]");
+  if (from && other && new URL(from).pathname == other.pathname) e.viewTransition.types?.add("swap");
 });

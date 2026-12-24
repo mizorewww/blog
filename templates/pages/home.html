@@ -10,7 +10,6 @@
 <article class="post-row{{if ne $month (slice .Date 0 7)}} month{{end}}">
   <time datetime="{{.Date}}">{{slice .Date 5 7}}.{{slice .Date 8}}</time>
   <h3><a href="{{local .Path}}">{{.Title}}</a></h3>
-  {{template "rule"}}
 </article>
 {{$month = slice .Date 0 7}}
 {{else}}<p class="empty">{{.UI.Empty}}</p>{{end}}

@@ -138,6 +138,9 @@ func TestBuild(t *testing.T) {
 			t.Fatal(err)
 		}
 		html := string(b)
+		if strings.Contains(html, `class="rule"`) || strings.Contains(html, "view-transition-group(*.rule)") || strings.Contains(html, `classList.add("turning")`) {
+			t.Errorf("%s must not add dividers during page transitions", name)
+		}
 		if strings.Count(html, "<script") > strings.Count(html, `<script type="application/ld+json">`)+3 || !strings.Contains(html, `<style>@font-face`) || !strings.Contains(html, `url("/notes/static/`+version+`/fonts/`) || !strings.Contains(html, `href="/notes/static/`) || !strings.Contains(html, `<main id="main">`) || !strings.Contains(html, `<a href="/notes/resume/"`) {
 			t.Fatalf("invalid static page %s", name)
 		}
