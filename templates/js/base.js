@@ -23,7 +23,10 @@ document.querySelector(".theme").addEventListener("click", () => {
 // so each slides to its place on the next page. A rule without a partner
 // merges into, or splits from, the nearest one. Switching language cross-fades.
 // The leaving page's main is renamed so it fades where it is.
-const rules = old => {
+const rules = (transition, old) => {
+  root.classList.add("turning");
+  const reset = () => root.classList.remove("turning");
+  transition.finished.then(reset, reset);
   document.querySelector("main").style.viewTransitionName = old ? "main-old" : "";
   const all = [...document.querySelectorAll(".rule")];
   all.forEach(r => r.style.viewTransitionName = "");
@@ -34,7 +37,7 @@ const rules = old => {
 };
 addEventListener("pageswap", e => {
   if (!e.viewTransition) return;
-  try { sessionStorage.setItem("rules", JSON.stringify(rules(true))) } catch {}
+  try { sessionStorage.setItem("rules", JSON.stringify(rules(e.viewTransition, true))) } catch {}
 });
 addEventListener("pagereveal", async e => {
   const t = e.viewTransition;
@@ -43,7 +46,7 @@ addEventListener("pagereveal", async e => {
   if (from && other && new URL(from).pathname == new URL(other.href).pathname) t.types?.add("swap");
   let was = [];
   try { was = JSON.parse(sessionStorage.getItem("rules")) || [] } catch {}
-  const now = rules();
+  const now = rules(t, false);
   if (!was.length || !now.length) return;
   try { await t.ready } catch { return }
   const near = (list, y) => list.reduce((a, b) => Math.abs(b[1] - y) < Math.abs(a[1] - y) ? b : a);
