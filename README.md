@@ -47,6 +47,8 @@ go run ./src note -en -date 2026-12-24     # 指定语言和日期
 
 在生成的 `content/notes/YYYY-MM-DD.md` 里直接写 Markdown。同日第二篇起自动加 `-2`、`-3`。英文版在 `content/notes/en/`，与中文同名即可互相切换。没有正文的小记不发布。列表每页显示七篇全文。
 
+小记也可以配一句引文。和文章一样，`-subtitle` 限一行、最多 30 个字符，`-subtitle-source` 和 `-subtitle-url` 填出处和原文链接。直接编辑文件时，对应的 YAML 字段是 `subtitle`、`subtitle_source`、`subtitle_url`。
+
 ## 新建文章
 
 ```sh

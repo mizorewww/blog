@@ -29,7 +29,7 @@ func TestSubtitleValidation(t *testing.T) {
 		{"原句", work, "https://name@example.org/", false},
 		{"原句", work, "https://example.org/a b", false},
 	} {
-		m := PostMetadata{Subtitle: tc.text, SubtitleSource: tc.attribution, SubtitleURL: tc.link}
+		m := SubtitleMetadata{Subtitle: tc.text, SubtitleSource: tc.attribution, SubtitleURL: tc.link}
 		if err := m.validateSubtitle(); (err == nil) != tc.valid {
 			t.Errorf("subtitle %q, %q, %q: got %v, want valid=%v", tc.text, tc.attribution, tc.link, err, tc.valid)
 		}

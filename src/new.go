@@ -15,15 +15,20 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func (m *SubtitleMetadata) registerFlags(flags *flag.FlagSet) {
+	flags.StringVar(&m.Subtitle, "subtitle", "", "optional subtitle, up to 30 characters")
+	flags.StringVar(&m.SubtitleSource, "subtitle-source", "", "author and work for a quoted subtitle")
+	flags.StringVar(&m.SubtitleURL, "subtitle-url", "", "link to the original passage")
+}
+
 // newPost scaffolds an article without building the site or replacing files.
 func newPost(args []string, out io.Writer) error {
 	now := time.Now()
 	flags := flag.NewFlagSet("new", flag.ContinueOnError)
 	flags.SetOutput(out)
 	title := flags.String("title", "", "article title (or use one positional argument)")
-	subtitle := flags.String("subtitle", "", "optional subtitle, up to 30 characters")
-	source := flags.String("subtitle-source", "", "author and work for a quoted subtitle")
-	sourceURL := flags.String("subtitle-url", "", "link to the original passage")
+	var subtitle SubtitleMetadata
+	subtitle.registerFlags(flags)
 	slug := flags.String("slug", "", "URL slug: lowercase letters, numbers and hyphens")
 	description := flags.String("description", "在这里填写文章摘要。", "article summary")
 	tag := flags.String("tag", "", "optional category")
@@ -46,8 +51,8 @@ func newPost(args []string, out io.Writer) error {
 	}
 	meta := PostMetadata{
 		Title: strings.TrimSpace(*title), Description: strings.TrimSpace(*description),
-		Subtitle: *subtitle, SubtitleSource: *source, SubtitleURL: *sourceURL,
-		Date: *date, Tag: strings.TrimSpace(*tag),
+		SubtitleMetadata: subtitle,
+		Date:             *date, Tag: strings.TrimSpace(*tag),
 	}
 	if err := meta.validateSubtitle(); err != nil {
 		return err
@@ -112,6 +117,8 @@ func newNote(args []string, out io.Writer) error {
 	flags.SetOutput(out)
 	day := flags.String("date", time.Now().Format(time.DateOnly), "publication date: YYYY-MM-DD")
 	english := flags.Bool("en", false, "write to content/notes/en/")
+	var m noteMetadata
+	m.registerFlags(flags)
 	flags.Usage = func() {
 		fmt.Fprintln(out, "Usage: go run ./src note [flags] [title]")
 		flags.PrintDefaults()
@@ -128,9 +135,13 @@ func newNote(args []string, out io.Writer) error {
 	if flags.NArg() > 1 {
 		return fmt.Errorf("provide at most one quoted title")
 	}
+	if err := m.validateSubtitle(); err != nil {
+		return err
+	}
+	m.Title = strings.TrimSpace(flags.Arg(0))
 	var body []byte
-	if title := strings.TrimSpace(flags.Arg(0)); title != "" {
-		meta, err := yaml.Marshal(map[string]string{"title": title})
+	if m.Title != "" || m.Subtitle != "" {
+		meta, err := yaml.Marshal(m)
 		if err != nil {
 			return err
 		}

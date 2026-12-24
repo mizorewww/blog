@@ -29,22 +29,26 @@ type Heading struct {
 	Level     int
 }
 
+type SubtitleMetadata struct {
+	Subtitle       string `json:"subtitle,omitempty" yaml:"subtitle,omitempty"`
+	SubtitleSource string `json:"subtitle_source,omitempty" yaml:"subtitle_source,omitempty"`
+	SubtitleURL    string `json:"subtitle_url,omitempty" yaml:"subtitle_url,omitempty"`
+}
+
 type PostMetadata struct {
-	Title          string   `json:"title" yaml:"title"`
-	Subtitle       string   `json:"subtitle,omitempty" yaml:"subtitle,omitempty"`
-	SubtitleSource string   `json:"subtitle_source,omitempty" yaml:"subtitle_source,omitempty"`
-	SubtitleURL    string   `json:"subtitle_url,omitempty" yaml:"subtitle_url,omitempty"`
-	Description    string   `json:"description" yaml:"description"`
-	Date           string   `json:"date" yaml:"date"`
-	Tag            string   `json:"tag,omitempty" yaml:"tag,omitempty"` // the category
-	Tags           []string `json:"tags,omitempty" yaml:"tags,omitempty"`
-	Updated        string   `json:"updated,omitempty" yaml:"updated,omitempty"`
-	Draft          bool     `json:"draft,omitempty" yaml:"draft,omitempty"`
-	Aliases        []string `json:"aliases,omitempty" yaml:"aliases,omitempty"`
+	Title            string `json:"title" yaml:"title"`
+	SubtitleMetadata `yaml:",inline"`
+	Description      string   `json:"description" yaml:"description"`
+	Date             string   `json:"date" yaml:"date"`
+	Tag              string   `json:"tag,omitempty" yaml:"tag,omitempty"` // the category
+	Tags             []string `json:"tags,omitempty" yaml:"tags,omitempty"`
+	Updated          string   `json:"updated,omitempty" yaml:"updated,omitempty"`
+	Draft            bool     `json:"draft,omitempty" yaml:"draft,omitempty"`
+	Aliases          []string `json:"aliases,omitempty" yaml:"aliases,omitempty"`
 }
 
 // A quoted subtitle links to its source. An original line needs no attribution.
-func (m *PostMetadata) validateSubtitle() error {
+func (m *SubtitleMetadata) validateSubtitle() error {
 	m.Subtitle = strings.TrimSpace(m.Subtitle)
 	m.SubtitleSource = strings.TrimSpace(m.SubtitleSource)
 	m.SubtitleURL = strings.TrimSpace(m.SubtitleURL)

@@ -5,6 +5,7 @@
 <article class="note">
 <a class="stamp" href="{{local .Path}}"><time datetime="{{.Date}}">{{.Date}}</time>{{if gt .NoteNumber 1}} · {{.NoteNumber}}{{end}}</a>
 {{if not .Untitled}}<h2><a href="{{local .Path}}">{{.Title}}</a></h2>{{end}}
+{{template "subtitle" .}}
 <div class="prose">{{noteContent .}}</div>
 </article>
 {{else}}<p class="empty">{{.UI.NoNotes}}</p>{{end}}

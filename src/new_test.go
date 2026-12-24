@@ -41,10 +41,23 @@ func TestNewNote(t *testing.T) {
 	if body, err := os.ReadFile(first); err != nil || string(body) != "原文" {
 		t.Fatal("overwrote first note")
 	}
-	for _, args := range [][]string{{"-date", "2026-02-29"}, {"one", "two"}} {
+	for _, args := range [][]string{{"-date", "2026-02-29"}, {"one", "two"}, {"-subtitle-url", "https://example.org/"}} {
 		if err := newNote(args, &out); err == nil {
 			t.Fatalf("accepted %v", args)
 		}
+	}
+}
+
+func TestNewQuotedNote(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var out bytes.Buffer
+	args := []string{"-date", "2026-12-24", "-subtitle", "  A line.  ", "-subtitle-source", "A, Film", "-subtitle-url", "https://example.org/film"}
+	if err := newNote(args, &out); err != nil {
+		t.Fatal(err)
+	}
+	p, err := readNote(strings.TrimSpace(out.String()))
+	if err != nil || p.Title != "" || p.Subtitle != "A line." || p.SubtitleSource != "A, Film" || p.SubtitleURL != "https://example.org/film" {
+		t.Fatalf("bad quoted note: %+v, %v", p.PostMetadata, err)
 	}
 }
 

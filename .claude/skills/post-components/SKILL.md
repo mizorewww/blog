@@ -1,6 +1,6 @@
 ---
 name: post-components
-description: Reference for the Markdown components this blog framework supports in content/posts/*.md — metadata, images, formulas, code and source quotes, citations and reference lists, data tables, charts, ECharts figures, Observable Plot figures (log axes, small multiples, bands, dot strips), Mermaid diagrams, hand-drawn SVG sketches with embedded pictures, video clips, frame strips with model boxes, case cards, annotated agent traces, interactive widgets a post scripts itself, stat cards and ticker cards — and the house style for charts and diagrams. Use when writing or editing a post, adding a chart or diagram, or when you need a component's exact syntax or options.
+description: Reference for the Markdown components this blog framework supports in content/posts/*.md and content/notes/*.md (including both en/ directories) — metadata, images, formulas, code and source quotes, citations and reference lists, data tables, charts, ECharts figures, Observable Plot figures (log axes, small multiples, bands, dot strips), Mermaid diagrams, hand-drawn SVG sketches with embedded pictures, video clips, frame strips with model boxes, case cards, annotated agent traces, interactive widgets a post scripts itself, stat cards and ticker cards — and the house style for charts and diagrams. Use when writing or editing a post, adding a chart or diagram, or when you need a component's exact syntax or options.
 ---
 
 # 文章组件
@@ -11,7 +11,9 @@ description: Reference for the Markdown components this blog framework supports 
 
 小记写在 `content/notes/YYYY-MM-DD.md`，英文版在 `content/notes/en/`，同名互为翻译。同日第二篇起加 `-2`、`-3`。日期和链接由文件名决定。
 
-可以直接写 Markdown 正文。可选的 YAML 字段只有 `title`、`draft`、`updated` 和与文件名一致的 `date`。未写标题时，页面只显示日期和正文，搜索和 RSS 取首段起始文字作为标题。空文件不发布。小记沿用下文的正文组件，有独立的 RSS，不生成文章的 BibTeX。
+可以直接写 Markdown 正文。可选的 YAML 字段有 `title`、`subtitle`、`subtitle_source`、`subtitle_url`、`draft`、`updated` 和与文件名一致的 `date`。小记沿用下表的副标题规则，列表和单篇都显示同一句引文，点击可读出处。即使没有标题也可以配引文。搜索和 RSS 会用正文首段的开头补足缺省标题。
+
+空文件不发布。小记沿用下文的正文组件，有独立的 RSS，不生成文章的 BibTeX。
 
 ## 元数据
 

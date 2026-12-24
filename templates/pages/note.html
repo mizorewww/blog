@@ -2,6 +2,7 @@
 <article class="note">
 <time class="stamp" datetime="{{.Post.Date}}">{{.Post.Date}}{{if gt .Post.NoteNumber 1}} · {{.Post.NoteNumber}}{{end}}</time>
 <h1{{if .Post.Untitled}} class="sr-only"{{end}}>{{.Post.Title}}</h1>
+{{template "subtitle" .Post}}
 <div class="prose">{{anchors .Post.Content}}</div>
 </article>
 {{end}}

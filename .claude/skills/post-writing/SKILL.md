@@ -1,6 +1,6 @@
 ---
 name: post-writing
-description: House writing style and structural rules for blog posts in content/posts/*.md (and English translations in content/posts/en/*.md) — building an end-to-end deductive logic chain, writing plain and understated prose without hype or melodrama, keeping sentences short and readable, and breaking paragraphs frequently for breathing room. Use whenever writing, rewriting, translating, or editing any blog post in this repository. Pair with post-components and post-diagrams.
+description: House writing style and structural rules for blog posts in content/posts/*.md (and English translations in content/posts/en/*.md) — building an end-to-end deductive logic chain, writing plain and understated prose without hype or melodrama, keeping sentences short and readable, and breaking paragraphs frequently for breathing room. Use whenever writing, rewriting, translating, or editing any blog post in this repository. For short notes in content/notes/ and content/notes/en/, apply the epigraph and language guidance only. Pair with post-components and post-diagrams.
 ---
 
 # 博客写作风格：逻辑链、平实语言与段落节奏
@@ -12,6 +12,8 @@ description: House writing style and structural rules for blog posts in content/
 先给文章挑一句副标题（`subtitle`），点出标题没说的一个细节。中英文各限 30 个字符，标点和空格也算。别复述标题，别写“本文将……”或把摘要压成一句。换到别的文章也一样合适的套话，删掉就好。
 
 优先选文学作品、书信或演讲里贴题的一句原话。对照原作、可靠译本或演讲实录逐字核准，按 `post-components` 填好出处和原文链接。查不到就不引，不要为了凑字数改写原话。英文版可以另选，不必硬译。没有合适的引文，就写一句自己的观察，也可以留空。
+
+小记也挑一句，长度和出处要求相同。可以从电影、动画、游戏对白、访谈、播客、公开演讲或书信里找。优先选能和正文里的一个场景或问题呼应的话。音视频尽量链接到那一句的时间点，或附可靠的逐字稿。保留作者自己的叙述节奏，小记不套用下文的技术文章结构。
 
 ---
 

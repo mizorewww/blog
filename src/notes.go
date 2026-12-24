@@ -14,6 +14,14 @@ import (
 
 const notesPerPage = 7
 
+type noteMetadata struct {
+	Title            string `yaml:"title,omitempty"`
+	SubtitleMetadata `yaml:",inline"`
+	Date             string `yaml:"date,omitempty"`
+	Updated          string `yaml:"updated,omitempty"`
+	Draft            bool   `yaml:"draft,omitempty"`
+}
+
 // readNote accepts plain Markdown. The filename remains the permanent URL
 // even if a title or an updated date is added later.
 func readNote(name string) (Post, error) {
@@ -34,15 +42,13 @@ func readNote(name string) (Post, error) {
 			return p, fmt.Errorf("%s: expected a suffix like -2", name)
 		}
 	}
-	var m struct {
-		Title   string
-		Date    string
-		Updated string
-		Draft   bool
-	}
+	var m noteMetadata
 	body, err := readMarkdown(name, &m, true)
 	if err != nil {
 		return p, err
+	}
+	if err := m.validateSubtitle(); err != nil {
+		return p, fmt.Errorf("%s: %w", name, err)
 	}
 	if m.Date != "" && m.Date != day {
 		return p, fmt.Errorf("%s: date must match the filename", name)
@@ -52,7 +58,10 @@ func readNote(name string) (Post, error) {
 			return p, fmt.Errorf("%s: invalid updated date", name)
 		}
 	}
-	p.PostMetadata = PostMetadata{Title: strings.TrimSpace(m.Title), Date: day, Updated: m.Updated, Draft: m.Draft}
+	p.PostMetadata = PostMetadata{
+		Title: strings.TrimSpace(m.Title), SubtitleMetadata: m.SubtitleMetadata,
+		Date: day, Updated: m.Updated, Draft: m.Draft,
+	}
 	p.Slug, p.Path, p.body, p.NoteNumber = slug, "/notes/"+slug+"/", []byte(body), n
 	return p, nil
 }

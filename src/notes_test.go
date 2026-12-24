@@ -11,6 +11,8 @@ import (
 func TestReadNote(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for name, body := range map[string]string{
+		"2026-12-21.md":    "---\nsubtitle: short\nsubtitle_source: book\n---\ntext",
+		"2026-12-20.md":    "---\nsubtitle: " + strings.Repeat("字", 31) + "\n---\ntext",
 		"untitled.md":      "text",
 		"2026-02-29.md":    "text",
 		"2026-12-24-1.md":  "text",
@@ -40,7 +42,7 @@ func TestReadNote(t *testing.T) {
 func TestNotesBuild(t *testing.T) {
 	files := map[string]string{
 		"content/notes/2026-12-24-10.md": "见[前一天](../2026-12-23/)。",
-		"content/notes/2026-12-24-2.md":  "---\ntitle: A & B\nupdated: 2026-12-25\n---\n第二篇。",
+		"content/notes/2026-12-24-2.md":  "---\ntitle: A & B\nsubtitle: A line.\nsubtitle_source: A & B, Film\nsubtitle_url: https://example.org/film?t=3&l=en\nupdated: 2026-12-25\n---\n第二篇。",
 		"content/notes/2026-12-25.md":    "  \n",
 		"content/notes/2026-12-26.md":    "---\ndraft: true\n---\n![draft](missing.png)",
 		"content/notes/en/2026-12-24.md": "An English note.",
@@ -69,7 +71,17 @@ func TestNotesBuild(t *testing.T) {
 			t.Errorf("index missing %q", want)
 		}
 	}
+	for _, page := range []string{index, read("notes/2026-12-24-2/index.html")} {
+		for _, part := range []string{`class="subtitle"`, `href="https://example.org/film?t=3&amp;l=en"`, `title="A &amp; B, Film"`, `>A line.<span`} {
+			if strings.Count(page, part) != 1 {
+				t.Errorf("note should have exactly one %q", part)
+			}
+		}
+	}
 	note := read("notes/2026-12-24/index.html")
+	if strings.Contains(note, `class="subtitle"`) || !strings.Contains(read("search.json"), "A line.") {
+		t.Error("an optional subtitle should be searchable and absent on plain notes")
+	}
 	for _, want := range []string{`hreflang="en" href="https://example.org/base/en/notes/2026-12-24/"`, `class="sr-only">参见这里。`, `id="end"`, "BlogPosting"} {
 		if !strings.Contains(note, want) {
 			t.Errorf("note missing %q", want)
