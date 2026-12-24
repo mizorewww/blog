@@ -1,5 +1,8 @@
 ---
 title: "gdirect：终端直连 Google 云盘的原理与配置指南"
+subtitle: "行到水穷处，坐看云起时。"
+subtitle_source: "王维《终南别业》"
+subtitle_url: "https://zh.wikisource.org/zh-hans/%E7%B5%82%E5%8D%97%E5%88%A5%E6%A5%AD"
 description: "TL;DR 先看 gdirect 如何在大陆直连 Google 云盘：从 Google 公布的自有地址段里扫出恰好没被封的真实前端、真实 SNI 被重置时改用 g.cn 伪造身份、证书只锚定 GTS 根、端点失效自动切换；再照着 10 分钟图文指南配好 OAuth 客户端。附读者来信引出的勘误：183.56.143.147 是第三方中转，不是 Google。"
 date: 2026-10-25
 updated: 2026-10-26
