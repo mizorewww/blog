@@ -1,5 +1,8 @@
 ---
 title: "Fixing Obsidian Web Clipper Not Working on KDE Plasma Wayland"
+subtitle: "Is there anybody there?"
+subtitle_source: "Walter de la Mare, The Listeners"
+subtitle_url: "https://poets.org/poem/listeners"
 description: "When Obsidian is already open, notes created by Web Clipper come up empty. The cause is KDE preventing the background Obsidian window from taking focus—adding a window rule fixes it."
 date: 2026-05-10
 tag: "Tinkering"
