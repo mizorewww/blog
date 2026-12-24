@@ -1,5 +1,8 @@
 ---
 title: "Xiaomi Book Pro 14 on Linux"
+subtitle: "Who in the world am I?"
+subtitle_source: "Lewis Carroll, Alice’s Adventures in Wonderland"
+subtitle_url: "https://www.gutenberg.org/files/11/11-h/11-h.htm#chap02"
 description: "Installing Arch Linux on the Xiaomi Book Pro 14: kernel parameters for screen artifacts and a dead keyboard, and the PAM pitfalls of using the fingerprint reader for sudo, Polkit and KWallet."
 date: 2026-05-10
 tag: "Tinkering"

@@ -1,5 +1,8 @@
 ---
 title: "小米 Book Pro 14 Linux 使用体验"
+subtitle: "若言声在指头上，何不于君指上听？"
+subtitle_source: "苏轼《琴诗》"
+subtitle_url: "https://zh.wikisource.org/zh-hans/琴詩（一作題沈君琴）"
 description: "在 Xiaomi Book Pro 14 上装 Arch Linux：解决花屏和键盘失灵的内核参数，以及让 sudo、Polkit、KWallet 用上指纹时踩过的 PAM 坑。"
 date: 2026-05-10
 tag: "折腾"
