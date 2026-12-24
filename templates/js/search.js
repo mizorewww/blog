@@ -3,10 +3,16 @@
   const f = document.querySelector(".search-form"), q = f.q, status = document.querySelector(".search-status");
   const rows = [...document.querySelectorAll(".post-row")];
   let index;
-  const load = () => index ??= fetch(f.dataset.index).then(r => r.json());
+  const load = () => index ??= fetch(f.dataset.index).then(r => {
+    if (!r.ok) throw new Error(r.status);
+    return r.json();
+  }).catch(() => {
+    index = undefined;
+    return null;
+  });
   const run = async () => {
-    const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean);
-    history.replaceState(null, "", terms.length ? "?q=" + encodeURIComponent(q.value) : location.pathname);
+    const query = q.value, terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    history.replaceState(null, "", terms.length ? "?q=" + encodeURIComponent(query) : location.pathname);
     if (!terms.length) {
       rows.forEach(r => {
         r.hidden = false;
@@ -16,6 +22,11 @@
       return;
     }
     const data = await load();
+    if (q.value !== query) return;
+    if (!data) {
+      status.textContent = f.dataset.error;
+      return;
+    }
     const sorted = [...terms].sort((a, b) => b.length - a.length);
     const pattern = new RegExp(sorted.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gi");
     let n = 0;
@@ -40,7 +51,7 @@
           nodes.push(mark);
           last = m.index + m[0].length;
         }
-        nodes.push(slice.slice(last) + "…");
+        nodes.push(slice.slice(last) + (from + slice.length < text.length ? "…" : ""));
         s.replaceChildren(...nodes);
       }
     }

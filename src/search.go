@@ -13,23 +13,30 @@ import (
 func contentText(content string) string {
 	var b strings.Builder
 	skip := 0
-	z := html.NewTokenizer(strings.NewReader(content))
+	z := html.NewTokenizer(strings.NewReader(feedWidgetHint.ReplaceAllString(content, "")))
 	for {
 		switch z.Next() {
 		case html.ErrorToken:
 			return strings.Join(strings.Fields(b.String()), " ")
 		case html.StartTagToken:
-			if name, _ := z.TagName(); skippedSearch(string(name)) {
+			name, _ := z.TagName()
+			if skippedSearch(string(name)) {
 				skip++
+			} else if string(name) == "br" {
+				b.WriteByte(' ')
 			}
 		case html.EndTagToken:
-			if name, _ := z.TagName(); skip > 0 && skippedSearch(string(name)) {
+			name, _ := z.TagName()
+			if skip > 0 && skippedSearch(string(name)) {
 				skip--
+			}
+			switch string(name) {
+			case "p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "div", "pre", "figcaption":
+				b.WriteByte(' ')
 			}
 		case html.TextToken:
 			if skip == 0 {
 				b.Write(z.Text())
-				b.WriteByte(' ')
 			}
 		}
 	}
@@ -55,7 +62,7 @@ func (b *builder) writeSearch(e *edition) error {
 		index[p.Path] = entry{strings.Join(words, " "), text}
 		corpus.WriteString(text)
 	}
-	corpus.WriteString(e.lang.UI.SearchFound + e.lang.UI.SearchNone)
+	corpus.WriteString(e.lang.UI.SearchFound + e.lang.UI.SearchNone + e.lang.UI.SearchError)
 	data, err := json.Marshal(index)
 	if err != nil {
 		return err
