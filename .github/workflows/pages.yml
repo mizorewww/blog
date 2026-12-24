@@ -204,7 +204,21 @@ jobs:
           jq -e . <<< "$PROFILE" > templates/github.json
           go build -o blog ./src
           ./blog -url http://localhost:8080 -serve localhost:8080 &
-          for _ in $(seq 30); do curl -sf http://localhost:8080/ >/dev/null && break; sleep 1; done
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          # A cold build processes all images and figures before starting HTTP.
+          deadline=$((SECONDS + 600))
+          until [ -s public/sitemap.xml ] && curl -fs --max-time 3 http://localhost:8080/sitemap.xml >/dev/null; do
+            if ! kill -0 "$preview" 2>/dev/null; then
+              echo "::error::Preview exited before serving the sitemap"
+              exit 1
+            fi
+            if (( SECONDS >= deadline )); then
+              echo "::error::Timed out waiting for the preview after 10 minutes"
+              exit 1
+            fi
+            sleep 1
+          done
           OUT=lighthouse sh scripts/lighthouse.sh http://localhost:8080
 
       # Layout shifts that only the runner sees can be traced from these.
