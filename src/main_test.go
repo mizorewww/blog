@@ -168,7 +168,7 @@ func TestBuild(t *testing.T) {
 		}
 	}
 	home, _ := os.ReadFile("public/index.html")
-	if !strings.Contains(string(home), `matches(".theme")`) || strings.Contains(string(home), "tradingview") || strings.Contains(string(home), `querySelector(".toc")`) || strings.Contains(string(home), "[data-copy]") {
+	if !strings.Contains(string(home), `querySelector(".theme")`) || strings.Contains(string(home), "tradingview") || strings.Contains(string(home), `querySelector(".toc")`) || strings.Contains(string(home), "navigator.clipboard") {
 		t.Fatal("the home page needs the base script only")
 	}
 	if strings.Contains(string(home), `class="intro"`) || strings.Contains(string(home), `class="ledger"`) || !strings.Contains(string(home), "<title>雨夹雪</title>") || !strings.Contains(string(home), `<h2 class="year">2026</h2>`) {
@@ -203,7 +203,7 @@ func TestBuild(t *testing.T) {
 			t.Fatalf("bad citation %v %s", err, bib)
 		}
 		page, _ := os.ReadFile(dir + "index.html")
-		if !strings.Contains(string(page), string(bib)) || strings.Count(string(page), tc.name) != 1 {
+		if !strings.Contains(string(page), "navigator.clipboard") || !strings.Contains(string(page), string(bib)) || strings.Count(string(page), tc.name) != 1 {
 			t.Error("real name belongs only inside the citation")
 		}
 	}

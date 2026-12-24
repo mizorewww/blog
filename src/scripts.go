@@ -11,7 +11,7 @@ import (
 // base script plus only the parts its content uses, compacted and inline.
 type pageScripts map[string]string
 
-var scriptParts = []string{"base", "tip", "plot", "cite", "ticker", "toc", "chart-theme", "echart", "widget", "video", "cards", "search", "resume"}
+var scriptParts = []string{"base", "copy", "tip", "plot", "cite", "ticker", "toc", "chart-theme", "echart", "widget", "video", "cards", "search", "resume"}
 
 // loadScripts reads the parts; echarts is the URL echart.js loads ECharts from.
 func loadScripts(echarts string) (pageScripts, error) {
@@ -40,14 +40,7 @@ func compactScript(src string) string {
 
 // For is the script of one page, in a block so its names stay local.
 func (s pageScripts) For(p Page) template.JS {
-	copied, failed := strings.ToLower(p.UI.Copied), p.UI.CopyFailed
-	if copied == "" {
-		copied = "copied"
-	}
-	if failed == "" {
-		failed = "failed"
-	}
-	parts := []string{strings.NewReplacer("{{copied}}", copied, "{{failed}}", failed).Replace(s["base"])}
+	parts := []string{s["base"]}
 	var body string
 	if p.Post != nil {
 		body = string(p.Post.Content)
@@ -57,6 +50,16 @@ func (s pageScripts) For(p Page) template.JS {
 			joined.WriteString(string(note.Content))
 		}
 		body = joined.String()
+	}
+	if p.BibTeX != "" || strings.Contains(body, `class="copy"`) {
+		copied, failed := strings.ToLower(p.UI.Copied), p.UI.CopyFailed
+		if copied == "" {
+			copied = "copied"
+		}
+		if failed == "" {
+			failed = "failed"
+		}
+		parts = append(parts, strings.NewReplacer("{{copied}}", copied, "{{failed}}", failed).Replace(s["copy"]))
 	}
 	if body != "" {
 		if strings.Contains(body, ` data-tip="`) {
