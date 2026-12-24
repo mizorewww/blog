@@ -25,9 +25,9 @@
 <footer class="colophon">
 {{if or .Post.Category .Post.Terms}}<nav class="tags" aria-label="{{.UI.TagsTitle}}">{{with .Post.Category}}<a href="{{local .Path}}">{{.Name}}</a>{{end}}{{range .Post.Terms}}<a href="{{local .Path}}">#{{.Name}}</a>{{end}}</nav>{{end}}
 <dl>
-{{with .Post.History}}<div><dt>{{$.UI.History}}</dt><dd><details><summary>{{printf $.UI.Commits (len .) (index . 0).Date}}</summary><ol>{{range .}}<li><a href="{{$.Site.Repo}}/commit/{{.Hash}}"><code>{{.Short}}</code><time datetime="{{.Date}}">{{.Date}}</time><span>{{.Subject}}</span></a></li>{{end}}</ol></details></dd></div>{{end}}
-{{with .Post.Source}}<div><dt>{{$.UI.Source}}</dt><dd><a href="{{.}}">{{$.Post.File}} ↗</a></dd></div>{{end}}
-<div><dt>{{.UI.License}}</dt><dd>{{.UI.LicenseText}}<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/{{if eq .Lang.Code "zh"}}deed.zh-hans{{end}}" rel="license">CC BY-NC-SA 4.0</a>{{.UI.LicenseNote}}</dd></div>
+{{with .Post.History}}<div><dt>{{$.UI.History}}</dt><dd><details><summary>{{(index . 0).Date}}</summary><ol>{{range .}}<li><a href="{{$.Site.Repo}}/commit/{{.Hash}}"><code>{{.Short}}</code><time datetime="{{.Date}}">{{.Date}}</time><span>{{.Subject}}</span></a></li>{{end}}</ol></details></dd></div>{{end}}
+{{with .Post.Source}}<div><dt>{{$.UI.Source}}</dt><dd><a href="{{.}}">Markdown</a></dd></div>{{end}}
+<div><dt>{{.UI.License}}</dt><dd>{{.UI.LicenseText}}<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/{{if eq .Lang.Code "zh"}}deed.zh-hans{{end}}" rel="license">CC BY-NC-SA 4.0</a></dd></div>
 </dl></footer>
 </div>
 {{if or .Previous .Next}}<nav class="post-pagination" aria-label="{{.UI.Adjacent}}">

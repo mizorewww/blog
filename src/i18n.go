@@ -21,7 +21,7 @@ type UI struct {
 	Cite, Download, Name, ResumeDesc, School, Degree, Print                                                     string
 	Interests, Fields, SelectedWork, Article, Code, Model, Glance, Rime, Gdirect                                string
 	Copied, CopyFailed, ListSep                                                                                 string
-	History, Commits, Source, License, LicenseText, LicenseNote                                                 string
+	History, Source, License, LicenseText                                                                       string
 	Switch, SwitchLang                                                                                          string
 	NotFoundTitle, LiveChart, WidgetStill, Moved, FigureInPost, BackToText                                      string
 	CardsTitle, CardsMeta, CardsRevealAll, CardsHideAll, CardShowBack, CardExtra                                string
@@ -68,9 +68,9 @@ var languages = []Lang{
 		Rime:    "从 Qwen3-14B-Base 离线蒸馏词频和 11.4 MiB 语法模型，输入时只需查表。",
 		Gdirect: "用 Rust 实现 Google Drive 命令行工具，支持文件传输、挂载和自动切换端点。",
 		Copied:  "已复制", CopyFailed: "复制失败", ListSep: "、",
-		History: "修改", Commits: "%d 次提交，最近一次在 %s", Source: "源文件", License: "许可",
-		LicenseText: "除另有说明，本文采用 ", LicenseNote: " 许可。转载或改编请署名、非商业使用，并以相同方式共享。",
-		Switch: "EN", SwitchLang: "en",
+		History: "修改记录", Source: "源文件", License: "许可",
+		LicenseText: "除另有说明，采用 ",
+		Switch:      "EN", SwitchLang: "en",
 		NotFoundTitle: "页面未找到", LiveChart: "实时图表", WidgetStill: "这是静态截图，开启 JavaScript 后可以操作。", Moved: "已移动", FigureInPost: "（图见原文）", BackToText: "回到引用处",
 		CardsTitle: "Anki 复习卡片", CardsMeta: "%d 张卡片 · 点击展开自测", CardsRevealAll: "全部显答", CardsHideAll: "全部遮盖", CardShowBack: "显示答案", CardExtra: "补充解析",
 	}},
@@ -88,9 +88,9 @@ var languages = []Lang{
 		Rime:    "Distilled word frequencies and an 11.4 MiB grammar model from Qwen3-14B-Base for the Rime input method. Typing requires only table lookups.",
 		Gdirect: "Built a Rust command-line client for browsing, transferring and mounting Google Drive files with automatic endpoint failover.",
 		Copied:  "Copied", CopyFailed: "failed", ListSep: ", ",
-		History: "History", Commits: "%d commits, latest on %s", Source: "Source", License: "License",
-		LicenseText: "Unless noted otherwise, this post is licensed under ", LicenseNote: ". Please attribute, use non-commercially, and share adaptations alike.",
-		Switch: "中文", SwitchLang: "zh-CN",
+		History: "History", Source: "Source", License: "License",
+		LicenseText: "Unless otherwise noted, ",
+		Switch:      "中文", SwitchLang: "zh-CN",
 		NotFoundTitle: "Page not found", LiveChart: "Live chart", WidgetStill: "A still picture: turn on JavaScript to use it.", Moved: "Moved", FigureInPost: "(See the figure in the post.)", BackToText: "Back to citation",
 		CardsTitle: "Anki Review Cards", CardsMeta: "%d cards · click to review", CardsRevealAll: "Reveal all", CardsHideAll: "Hide all", CardShowBack: "Show answer", CardExtra: "Extra",
 	}},
