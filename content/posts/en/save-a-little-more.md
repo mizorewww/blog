@@ -1,5 +1,8 @@
 ---
 title: "Save a Little, Then Save a Little More"
+subtitle: "Simplify, simplify."
+subtitle_source: "Henry David Thoreau, Walden"
+subtitle_url: "https://en.wikisource.org/wiki/Walden_%281893%29_Thoreau/Chapter_II"
 description: "A three-month ledger of 74,000+ model calls from two bots living in a Telegram group: in LLM applications, cost, context, and code size are physically the same currency. Every act of radical restraint ultimately pays off in pure freedom and user experience."
 date: 2026-11-05
 updated: 2026-11-10

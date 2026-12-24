@@ -1,5 +1,8 @@
 ---
 title: "省一点，再省一点"
+subtitle: "损之又损，以至于无为。"
+subtitle_source: "老子《道德经》第四十八章"
+subtitle_url: "https://zh.wikisource.org/zh-hans/%E9%81%93%E5%BE%B7%E7%B6%93_%28%E7%8E%8B%E5%BC%BC%E6%9C%AC%29#%E5%9B%9B%E5%8D%81%E5%85%AB%E7%AB%A0"
 description: "两个住在 Telegram 群里的 bot，三个月、七万多次模型调用的账本：在 LLM 应用中，成本、上下文与代码量在物理上是同一种通货。每一处极致的克制，最后都会兑现为纯粹的自由与体验。"
 date: 2026-11-05
 updated: 2026-11-10
