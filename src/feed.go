@@ -20,7 +20,7 @@ var (
 	feedMathInline = regexp.MustCompile(`(?s)<span class="math-inline"><svg class="math-svg"[^>]*\saria-label="([^"]*)"[^>]*>.*?</svg></span>`)
 	feedWidgetHint = regexp.MustCompile(`(?s)<p class="widget-hint">.*?</p>`)
 	feedCards      = regexp.MustCompile(`(?s)<details class="cards-deck"[^>]*>.*?</details><!--/cards-deck-->\s*`)
-	feedRootAttr   = regexp.MustCompile(`\b(href|src)="/([^"]*)"`)
+	feedURLAttr    = regexp.MustCompile(` (href|src)="([^"]*)"`)
 )
 
 // feedContent is a post's HTML as the feed carries it.
@@ -34,21 +34,27 @@ func feedContent(content, siteURL, link string, ui UI) string {
 		return `<code>$` + feedMathInline.FindStringSubmatch(m)[1] + `$</code>`
 	})
 	out = feedWidgetHint.ReplaceAllString(out, "")
-	origin, prefix := siteURL, ""
-	if u, err := url.Parse(siteURL); err == nil && u.Scheme != "" && u.Host != "" {
-		origin = u.Scheme + "://" + u.Host
-		prefix = strings.TrimRight(u.Path, "/")
+	// Readers may resolve links against the feed itself. Use the entry's
+	// permalink for relative URLs, including headings and citation backlinks.
+	base, err := url.Parse(link)
+	if err != nil {
+		return out
 	}
-	return feedRootAttr.ReplaceAllStringFunc(out, func(m string) string {
-		parts := feedRootAttr.FindStringSubmatch(m)
-		if strings.HasPrefix(parts[2], "/") {
+	site, err := url.Parse(siteURL)
+	if err != nil {
+		return out
+	}
+	prefix := strings.TrimRight(site.Path, "/")
+	return feedURLAttr.ReplaceAllStringFunc(out, func(m string) string {
+		parts := feedURLAttr.FindStringSubmatch(m)
+		u, err := url.Parse(html.UnescapeString(parts[2]))
+		if err != nil || u.IsAbs() {
 			return m
 		}
-		path := "/" + parts[2]
-		if prefix != "" && (path == prefix || strings.HasPrefix(path, prefix+"/")) {
-			return parts[1] + `="` + origin + path + `"`
+		if prefix != "" && u.Host == "" && strings.HasPrefix(u.Path, "/") && u.Path != prefix && !strings.HasPrefix(u.Path, prefix+"/") {
+			u.Path = prefix + u.Path
 		}
-		return parts[1] + `="` + siteURL + path + `"`
+		return " " + parts[1] + `="` + html.EscapeString(base.ResolveReference(u).String()) + `"`
 	})
 }
 
