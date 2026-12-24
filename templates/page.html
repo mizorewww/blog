@@ -7,8 +7,8 @@
 <meta name="description" content="{{.Description}}">
 <meta name="author" content="{{if eq .Kind "resume"}}{{.UI.Name}}{{else}}{{.Site.Author}}{{end}}">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#13161a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fbfcfe" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121820" media="(prefers-color-scheme: dark)">
 {{if eq .Kind "404"}}<meta name="robots" content="noindex">{{else}}<link rel="canonical" href="{{.Site.URL}}{{escape .Path}}">{{end}}
 {{range .Alternates}}<link rel="alternate" hreflang="{{.Lang}}" href="{{$.Site.URL}}{{escape .Path}}">
 {{end}}<link rel="author" href="{{.Site.About}}">

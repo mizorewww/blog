@@ -29,7 +29,7 @@ import (
 var (
 	chartAttributes = []string{"title", "note", "panels", "mirror", "diag", "ref", "mark", "xfmt", "xscale", "yfmt"}
 	chartType       = regexp.MustCompile(`^chart(?:\s+(\S+))?(.*)$`)
-	chartPalette    = []string{"var(--green)", "var(--c2)", "var(--c3)"}
+	chartPalette    = []string{"var(--accent)", "var(--c2)", "var(--c3)"}
 )
 
 const (
