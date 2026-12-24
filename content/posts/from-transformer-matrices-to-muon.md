@@ -1,5 +1,8 @@
 ---
 title: "从 Transformer 的矩阵流转到现代优化器推导（SGD → AdamW → Muon）"
+subtitle: "水因地而制流，兵因敌而制胜。"
+subtitle_source: "孙武《孙子兵法·虚实篇》"
+subtitle_url: "https://www.guwendao.net/guwen/bookv_da1658f2011f.aspx"
 description: "从自回归语言模型的概率建模出发，厘清推理与训练中四类张量的职责与生命周期，逐步推导交叉熵与线性层反向传播、逐元素优化器的四代演进，以及基于算子谱范数与牛顿-舒尔茨迭代的矩阵优化器 Muon。"
 date: 2026-11-24
 tag: "技术"

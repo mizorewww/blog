@@ -1,5 +1,8 @@
 ---
 title: "From Transformer Matrix Flows to Modern Optimizer Derivations (SGD → AdamW → Muon)"
+subtitle: "Down, down, down."
+subtitle_source: "Lewis Carroll, Alice’s Adventures in Wonderland"
+subtitle_url: "https://www.gutenberg.org/files/11/11-h/11-h.htm#chap01"
 description: "Starting from autoregressive language modeling, we classify the four tensor families in VRAM across inference and training, derive cross-entropy and linear-layer backpropagation, trace four generations of entrywise optimizers, and derive the matrix optimizer Muon from induced operator norms and Newton-Schulz iterations."
 date: 2026-11-24
 tag: "Tech"
