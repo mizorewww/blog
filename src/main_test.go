@@ -216,8 +216,16 @@ func TestBuild(t *testing.T) {
 			t.Fatalf("bad citation %v %s", err, bib)
 		}
 		page, _ := os.ReadFile(dir + "index.html")
-		if strings.Contains(string(page), "高泽轩") || !strings.Contains(string(page), "<summary>Cite</summary>") || !strings.Contains(string(page), "navigator.clipboard") || !strings.Contains(string(page), string(bib)) || strings.Count(string(page), tc.name) != 1 {
+		if strings.Contains(string(page), "高泽轩") || !strings.Contains(string(page), "navigator.clipboard") || !strings.Contains(string(page), string(bib)) || strings.Count(string(page), tc.name) != 1 {
 			t.Error("real name belongs only inside the citation")
+		}
+
+		_, article, _ := strings.Cut(string(page), `<header class="article-header">`)
+		header, body, _ := strings.Cut(article, "</header>")
+		content, citation, ok := strings.Cut(body, `id="bibtex"`)
+		if !strings.Contains(header, `href="#bibtex" lang="en">BibTeX</a>`) || strings.Contains(header, "cite.bib") ||
+			!ok || !strings.Contains(content, `class="prose"`) || !strings.Contains(citation, `href="/notes/`+tc.base+`posts/alpha/cite.bib"`) {
+			t.Errorf("missing citation link or end-of-post BibTeX in %s", dir)
 		}
 	}
 	alpha, _ := os.ReadFile("public/posts/alpha/index.html")

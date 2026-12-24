@@ -32,3 +32,10 @@ func TestEnglishCitationTitle(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestBibTeXHeading(t *testing.T) {
+	html, _, err := render([]byte("## BibTeX\n"), nil)
+	if err != nil || !strings.Contains(string(html), `id="bibtex-1"`) {
+		t.Fatalf("a heading must leave #bibtex to the citation: %s, %v", html, err)
+	}
+}

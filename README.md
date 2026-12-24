@@ -2,7 +2,7 @@
 
 用 Go 生成的双语个人网站。首页按日期列出文章，小记在 `/notes/`，关于我和简历共用 `/resume/`，原来的 `/about/` 仍可访问。正文用 Markdown 写，公式、图表和字体子集在构建时生成，关闭 JavaScript 也能阅读。
 
-文章和小记各有全文订阅源 `/feed.xml` 和 `/notes/feed.xml`。搜索覆盖两者。每篇文章的 Cite 可以复制或下载英文 BibTeX。缺少英文版时，可以在 `site.json` 的 `citationTitles` 中按文章 slug 填写英文题名。关于我和引用使用实名，其他页面使用网名。
+文章和小记各有全文订阅源 `/feed.xml` 和 `/notes/feed.xml`。搜索覆盖两者。点击文章标题下的 BibTeX 直达文末，可复制或下载英文引用。缺少英文版时，可以在 `site.json` 的 `citationTitles` 中按文章 slug 填写英文题名。关于我和引用使用实名，其他页面使用网名。
 
 文章里能用的组件见 [`.claude/skills/post-components/SKILL.md`](.claude/skills/post-components/SKILL.md)。
 

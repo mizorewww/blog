@@ -13,11 +13,11 @@ type Lang struct {
 }
 
 type CitationLabels struct {
-	Cite, Copy, Copied, Failed, Download string
+	Title, Copy, Copied, Failed, Download string
 }
 
 // The full citation interaction stays in English in every edition.
-var citationLabels = CitationLabels{"Cite", "Copy", "Copied", "Copy failed", "Download"}
+var citationLabels = CitationLabels{"BibTeX", "Copy", "Copied", "Copy failed", "Download"}
 
 // UI holds the interface text of one edition. Printf verbs take counts.
 type UI struct {

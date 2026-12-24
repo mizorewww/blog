@@ -182,7 +182,8 @@ func renderContent(markdown goldmark.Markdown, src []byte, hooks contentHooks) (
 		}
 		src = []byte(srcStr[:cardsSec.startOffset] + srcStr[cardsSec.endOffset:])
 	}
-	ctx := parser.NewContext(parser.WithIDs(headingIDs{}))
+	// Reserve the article’s permanent citation link even for a heading named BibTeX.
+	ctx := parser.NewContext(parser.WithIDs(headingIDs{"bibtex": true}))
 	doc := markdown.Parser().Parse(text.NewReader(src), parser.WithContext(ctx))
 	if err := resolveCitations(doc); err != nil {
 		return "", nil, err

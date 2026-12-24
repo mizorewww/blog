@@ -3,25 +3,21 @@
 <header class="article-header">
 <h1>{{.Post.Title}}</h1>
 {{with .Post.Subtitle}}<p class="subtitle" data-nosnippet>{{if $.Post.SubtitleURL}}<a href="{{$.Post.SubtitleURL}}" title="{{$.Post.SubtitleSource}}" aria-description="{{$.Post.SubtitleSource}}">{{.}}<span aria-hidden="true"> ↗</span></a>{{else}}{{.}}{{end}}</p>{{end}}
-<div class="byline">
 <p class="article-meta"><a rel="author" href="{{local .Lang.Base}}/resume/">{{.UI.Title}}</a>
 <time datetime="{{.Post.Date}}">{{.Post.Date}}</time>
 <span>{{printf .UI.Read .Post.Minutes}}</span>
 {{if .Post.Updated}}<span>{{printf .UI.Updated .Post.Updated}}</span>{{end}}</p>
-<details class="citation" lang="en">
-<summary>{{.UI.Citation.Cite}}</summary>
-<div class="code" data-nosnippet>
-<div>BibTeX <button type="button" class="copy" aria-live="polite" data-done="{{.UI.Citation.Copied}}" data-error="{{.UI.Citation.Failed}}">{{.UI.Citation.Copy}}</button>
-<a href="{{local .Post.Path}}cite.bib" download="{{.Post.Slug}}-{{.Lang.Code}}.bib">{{.UI.Citation.Download}}</a></div>
-<pre tabindex="0">{{.BibTeX}}</pre>
-</div>
-</details>
-</div>
+<a class="bibtex-link" href="#bibtex" lang="en">{{.UI.Citation.Title}}</a>
 </header>
 {{if .Post.TOC}}<details class="toc-mobile"><summary>{{.UI.TOC}}</summary>{{template "toc" .}}</details>{{end}}
 <div class="article-body">
 {{if .Post.TOC}}<div class="toc"><p>{{.UI.TOC}}</p>{{template "toc" .}}</div>{{end}}
 <div class="prose">{{anchors .Post.Content}}</div>
+<section id="bibtex" class="citation code" lang="en" aria-label="{{.UI.Citation.Title}}" data-nosnippet>
+<div>{{.UI.Citation.Title}} <button type="button" class="copy" aria-live="polite" data-done="{{.UI.Citation.Copied}}" data-error="{{.UI.Citation.Failed}}">{{.UI.Citation.Copy}}</button>
+<a href="{{local .Post.Path}}cite.bib" download="{{.Post.Slug}}-{{.Lang.Code}}.bib">{{.UI.Citation.Download}}</a></div>
+<pre tabindex="0">{{.BibTeX}}</pre>
+</section>
 <footer class="colophon">
 {{if or .Post.Category .Post.Terms}}<nav class="tags" aria-label="{{.UI.TagsTitle}}">{{with .Post.Category}}<a href="{{local .Path}}">{{.Name}}</a>{{end}}{{range .Post.Terms}}<a href="{{local .Path}}">#{{.Name}}</a>{{end}}</nav>{{end}}
 <dl>
