@@ -324,7 +324,7 @@ func (b *builder) writePosts(e *edition) error {
 		if p.Translation != nil {
 			sw = &Link{p.Translation.Lang.HTML, p.Translation.Path, e.lang.UI.Switch}
 		}
-		bib := bibTeX(b.site.URL, p)
+		bib := bibTeX(b.site, p)
 		if err := b.write(strings.TrimPrefix(p.Path, "/")+"cite.bib", []byte(bib)); err != nil {
 			return err
 		}

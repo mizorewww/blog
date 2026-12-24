@@ -27,6 +27,7 @@ func profileName(link string) string {
 type Site struct {
 	Title, Author, Description, URL, About, Repo, Email string
 	SameAs                                              []string
+	CitationTitles                                      map[string]string
 	Redirects                                           []Redirect
 }
 

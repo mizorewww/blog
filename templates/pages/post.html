@@ -7,11 +7,11 @@
 <time datetime="{{.Post.Date}}">{{.Post.Date}}</time>
 <span>{{printf .UI.Read .Post.Minutes}}</span>
 {{if .Post.Updated}}<span>{{printf .UI.Updated .Post.Updated}}</span>{{end}}</p>
-<details class="citation">
-<summary>{{.UI.Cite}}</summary>
+<details class="citation" lang="en">
+<summary>{{.UI.Citation.Cite}}</summary>
 <div class="code" data-nosnippet>
-<div>BibTeX <button type="button" class="copy" aria-live="polite">{{.UI.Copy}}</button>
-<a href="{{local .Post.Path}}cite.bib" download="{{.Post.Slug}}-{{.Lang.Code}}.bib">{{.UI.Download}}</a></div>
+<div>BibTeX <button type="button" class="copy" aria-live="polite" data-done="{{.UI.Citation.Copied}}" data-error="{{.UI.Citation.Failed}}">{{.UI.Citation.Copy}}</button>
+<a href="{{local .Post.Path}}cite.bib" download="{{.Post.Slug}}-{{.Lang.Code}}.bib">{{.UI.Citation.Download}}</a></div>
 <pre tabindex="0">{{.BibTeX}}</pre>
 </div>
 </details>

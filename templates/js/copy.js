@@ -7,9 +7,9 @@ document.addEventListener("click", async e => {
   pre.querySelectorAll(".ln").forEach(n => n.remove());
   try {
     await navigator.clipboard.writeText(pre.textContent);
-    button.textContent = "{{copied}}";
+    button.textContent = button.dataset.done || "{{copied}}";
   } catch {
-    button.textContent = "{{failed}}";
+    button.textContent = button.dataset.error || "{{failed}}";
   }
   clearTimeout(button._t);
   button._t = setTimeout(() => button.textContent = idle, 1600);

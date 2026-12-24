@@ -6,6 +6,9 @@
   "about": "https://mizore.blog/resume/",
   "repo": "https://github.com/mizorewww/blog",
   "email": "www@mizore.blog",
+  "citationTitles": {
+    "rime-llm-word-frequency": "Offline Distillation of Word Frequencies and a Grammar Model for Rime from a Base Language Model"
+  },
   "sameAs": [
     "https://github.com/mizorewww",
     "https://huggingface.co/aac6fef",
