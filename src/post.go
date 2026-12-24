@@ -89,6 +89,19 @@ type Post struct {
 	scripted            string // text the post's widgets draw, for its font subsets
 }
 
+var numberedSection = regexp.MustCompile(`^([一二三四五六七八九十]+、|[0-9]+(、|\.\s))`)
+
+// A single numbering scheme keeps the contents aligned with the article,
+// even when a numbered section follows an unnumbered introduction.
+func (p *Post) AutoNumberTOC() bool {
+	for _, h := range p.TOC {
+		if h.Level == 2 && numberedSection.MatchString(h.Title) {
+			return false
+		}
+	}
+	return true
+}
+
 // Modified is the last substantive edit, for dateModified and sitemap lastmod.
 func (p Post) Modified() string {
 	if p.Updated != "" {

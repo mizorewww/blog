@@ -552,7 +552,7 @@ html:has(#bibtex:target){scroll-behavior:auto}
 :is(.toc,.toc-mobile) li+li{margin-top:10px}
 :is(.toc,.toc-mobile) a{display:flex;gap:10px;overflow-wrap:anywhere}
 :is(.toc,.toc-mobile) .level-2{counter-increment:toc}
-:is(.toc,.toc-mobile) .level-2 a::before{content:counter(toc,decimal-leading-zero);flex:none;color:var(--faint)}
+:is(.toc,.toc-mobile) :where(.numbered) .level-2 a::before{content:counter(toc,decimal-leading-zero);flex:none;color:var(--faint)}
 :is(.toc,.toc-mobile) .level-2 a:hover::before,.toc a[aria-current]::before{color:var(--accent)}
 .toc a[aria-current]{color:var(--ink)}
 :is(.toc,.toc-mobile) .level-3 a{padding-left:calc(2ch + 10px)}

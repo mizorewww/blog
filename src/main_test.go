@@ -17,6 +17,24 @@ func render(src []byte, image func(*ast.Image) error) (template.HTML, []Heading,
 	return renderContent(languages[0].markdown(), src, contentHooks{image: image})
 }
 
+func TestAutoNumberTOC(t *testing.T) {
+	for _, tc := range []struct {
+		title string
+		auto  bool
+	}{
+		{"一、开头", false},
+		{"1. Introduction", false},
+		{"2、实验", false},
+		{"1.5 billion words", true},
+		{"第一步", true},
+	} {
+		p := Post{TOC: []Heading{{Title: "Intro", Level: 2}, {Title: "1. Example", Level: 3}, {Title: tc.title, Level: 2}}}
+		if p.AutoNumberTOC() != tc.auto {
+			t.Errorf("unexpected table of contents numbering for %q", tc.title)
+		}
+	}
+}
+
 func TestPostValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name, input string

@@ -60,7 +60,7 @@
 </body>
 </html>
 {{define "subtitle"}}{{with .Subtitle}}<p class="subtitle" data-nosnippet>{{if $.SubtitleURL}}<a href="{{$.SubtitleURL}}" title="{{$.SubtitleSource}}" aria-description="{{$.SubtitleSource}}">{{.}}<span aria-hidden="true"> ↗</span></a>{{else}}{{.}}{{end}}</p>{{end}}{{end}}
-{{define "toc"}}<nav aria-label="{{.UI.TOC}}"><ol>{{range .Post.TOC}}<li class="level-{{.Level}}"><a href="#{{.ID}}">{{.Title}}</a></li>{{end}}</ol></nav>{{end}}
+{{define "toc"}}<nav aria-label="{{.UI.TOC}}"><ol{{if .Post.AutoNumberTOC}} class="numbered"{{end}}>{{range .Post.TOC}}<li class="level-{{.Level}}"><a href="#{{.ID}}">{{.Title}}</a></li>{{end}}</ol></nav>{{end}}
 {{define "row"}}
 <article class="post-row" data-path="{{.Path}}">
 <time datetime="{{.Date}}">{{.Date}}{{if .NoteNumber}} · {{.Lang.UI.Notes}}{{end}}</time>
