@@ -1,7 +1,7 @@
 // The search page: filter the listed posts with search.json, fetched on first use.
 {
   const f = document.querySelector(".search-form"), q = f.q, status = document.querySelector(".search-status");
-  const rows = [...document.querySelectorAll(".post-row")];
+  const list = f.closest(".writing"), rows = [...list.querySelectorAll(".post-row")];
   let index;
   const load = () => index ??= fetch(f.dataset.index).then(r => {
     if (!r.ok) throw new Error(r.status);
@@ -18,6 +18,7 @@
         r.hidden = false;
         r.querySelector(".snippet").hidden = true;
       });
+      list.append(...rows);
       status.textContent = "";
       return;
     }
@@ -29,13 +30,15 @@
     }
     const sorted = [...terms].sort((a, b) => b.length - a.length);
     const pattern = new RegExp(sorted.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gi");
-    let n = 0;
+    const titles = [], other = [];
     for (const r of rows) {
       const d = data[r.dataset.path], text = d.x, bodyLower = text.toLowerCase(), lower = d.t.toLowerCase() + " " + bodyLower;
       const ok = terms.every(t => lower.includes(t)), s = r.querySelector(".snippet");
       r.hidden = !ok;
       if (!ok) continue;
-      n++;
+      const title = r.querySelector("h2").textContent.toLowerCase();
+      if (terms.every(t => title.includes(t))) titles.push(r);
+      else other.push(r);
       const hits = terms.map(t => bodyLower.indexOf(t)).filter(i => i >= 0);
       const at = hits.length ? Math.min(...hits) : -1;
       s.hidden = at < 0;
@@ -55,6 +58,9 @@
         s.replaceChildren(...nodes);
       }
     }
+    // Each group retains the original publication order.
+    list.append(...titles, ...other);
+    const n = titles.length + other.length;
     status.textContent = n ? f.dataset.found.replace("%d", n) : f.dataset.none;
   };
   q.addEventListener("input", run);
