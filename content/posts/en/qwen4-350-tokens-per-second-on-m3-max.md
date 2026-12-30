@@ -32,10 +32,6 @@ To see where I'd saved those 1.4 seconds, I worked out how long each step took, 
 
 I ran [4-bit Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit) on an M3 Max MacBook Pro with 128 GB of memory. I started with [Splash 1.9.2](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a) and called my version [EnvDraft](https://github.com/mizorewww/envdraft). Stock Splash already uses speculative decoding, so it can generate several tokens in one step.
 
-The **350 tok/s** in the title comes from a separate experiment. I gave Pi three repository maintenance tasks and let it read files, edit code and run commands on its own. I ran each task three times.
-
-Across all nine runs, the decode rate was 352.04 tok/s. Six runs passed my tests. If I count just the two tasks Pi got right, the rate drops to 268.92 tok/s. I'll come back to why the model wrote fastest on the one task it couldn't solve.
-
 1. How can an autoregressive model generate several tokens at once? We'll start with the Transformer's causal mask and derive the speedup from speculative decoding.
 2. What should a draft model learn? I'll use the number of tokens it gets right in a row to derive the loss I used to fine-tune DFlash2.
 3. What's special about writing code? We'll break down that edit and see how much of it we knew before the model started writing.

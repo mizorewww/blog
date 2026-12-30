@@ -32,8 +32,6 @@ EnvDraft | 793 | 2.13 s | 373.16
 
 我用的是一台 128 GB 内存的 M3 Max MacBook Pro，模型是 [4 bit 的 Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit)。我从 [Splash 1.9.2](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a) 开始改，自己这套实现叫 [EnvDraft](https://github.com/mizorewww/envdraft)。原版已经在用投机解码，一步就能生成好几个 token。
 
-标题里的 **350 tok/s** 来自另一次实验。我让 Pi 自己读文件、改代码、跑命令，三道仓库维护题各做三遍。合起来的解码速度是 352.04 tok/s，功能测试通过了六次。只看做对的两道题，速度是 268.92 tok/s。为什么做得最差的那道题反而写得最快，后面会再讲到。
-
 1. 自回归模型怎么能一次生成多个 token？先从 Transformer 的因果掩码推导投机解码的加速比。
 2. 草稿模型应该学什么？从连续猜对的长度出发，推导我微调 DFlash2 用的损失函数。
 3. 写代码有什么特殊的地方？拆开上面那次编辑，看看在模型动笔之前，我们已经知道了多少内容。
