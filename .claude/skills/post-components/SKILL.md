@@ -22,7 +22,9 @@ description: Reference for the Markdown components this blog framework supports 
 ```markdown
 ---
 title: "给旧笔记本装 Linux"
-subtitle: "合上盖子，风扇还在转。"
+subtitle: "小扣柴扉久不开"
+subtitle_source: "叶绍翁《游园不值》"
+subtitle_url: "https://zh.wikisource.org/zh-hans/遊園不值"
 description: "排查笔记本在 Linux 下合盖后无法休眠的原因。"
 date: 2026-10-24
 tag: "折腾"
@@ -36,9 +38,9 @@ tags:
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
 | `title` | 是 | 页面 h1；正文里不要再写 `# 标题` |
-| `subtitle` | 否 | 标题下只显示这一句副标题。中英文各限 30 个字符，含标点和空格，出处与网址另计 |
-| `subtitle_source` | 引文必填 | 作者和作品或演讲名。中文用 `作者《篇名》`，英文用 `Author, Title` |
-| `subtitle_url` | 引文必填 | 可公开核对原句的 HTTPS 原文链接，点击副标题即可访问 |
+| `subtitle` | 文章必填 | 标题下的一句名言或经典原文。中英文各限 30 个字符，含标点和空格，出处与网址另计 |
+| `subtitle_source` | 有副标题必填 | 作者和作品、论文或演讲名。中文用 `作者《篇名》`，英文用 `Author, Title` |
+| `subtitle_url` | 有副标题必填 | 可公开核对原句的 HTTPS 原文链接，点击副标题即可访问 |
 | `description` | 是 | 供搜索引擎、分享预览和站内搜索使用的摘要，标题下不显示。RSS 沿用正文 |
 | `date` | 是 | 发布日期 `YYYY-MM-DD` |
 | `updated` | 否 | 实质修改日期，不早于 `date` |
@@ -47,7 +49,7 @@ tags:
 | `draft` | 否 | `true` 时正式构建跳过，`-drafts` 才构建 |
 | `aliases` | 否 | 旧地址列表，如 `["/zh/折腾/x/"]`；生成 301 跳转，第一项也是 RSS guid |
 
-副标题和出处字段都用单行纯文本。引用时成对填写 `subtitle_source` 和 `subtitle_url`，原创或未写副标题时两项都省略。选句见 `post-writing`。
+中英文文章各自填齐上面三个引文字段，都用单行纯文本。诗词、文学作品和计算机科学、物理、数学等学科的经典原句都可以。小记的副标题可选，使用时同样填齐三项。选句和核对出处的方法见 `post-writing`。
 
 其他字段会让构建失败。YAML 中包含冒号、井号等可能引起歧义的文本要加引号，最稳妥的方式是字符串统一使用双引号。slug（文件名）只能用小写字母、数字和单个连字符。
 
