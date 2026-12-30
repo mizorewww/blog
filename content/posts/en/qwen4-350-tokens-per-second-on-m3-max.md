@@ -495,6 +495,7 @@ Bash heredoc script | 28 | 15426 | 55.5% | 55.6%
 Edit file patch | 4 | 2764 | 42.8% | 72.1%
 Write full file | 11 | 8138 | 33.6% | 33.8%
 Bash run or debug | 48 | 23120 | 14.7% | 14.9%
+Other Bash | 3 | 166 | 7.8% | 18.7%
 Read file call | 11 | 1832 | 9.3% | 13.4%
 Plain text reply | 5 | 1288 | 8.3% | 8.3%
 ```
@@ -1065,7 +1066,7 @@ The contrast is clean:
 
 ## 5. Advantage 4: 32-Row Metal Verification—Recurrent Rollback, the 32 KiB Wall, and the 56.6% Rule
 
-With 300-token deterministic drafts ready on CPU (Section 2) and stronger long-context neural drafts on GPU (Sections 3–4), a physical bottleneck stood in the way: verifying a 384-token `oldText` span 8 rows at a time takes 48 target passes; 16 rows takes 24 passes; **32 rows takes just 12 passes**. Why was Splash capped at 16 verification rows?
+With 300-token deterministic drafts ready on CPU (Section 2) and stronger long-context neural drafts on GPU (Sections 3–4), a physical bottleneck stood in the way: verifying the 384-token candidate containing `oldText` 8 rows at a time takes 48 target passes; 16 rows takes 24 passes; **32 rows takes just 12 passes**. Why was Splash capped at 16 verification rows?
 
 ### 5.1 Planning 256 Copy Tokens vs. Executing 32 Rows: A Lesson from Upstream `#1186`
 
@@ -1418,7 +1419,7 @@ Neglecting activations and quantization metadata, widening a verification pass f
 2. **Sparse MoE layer** ($K$ routed experts per token + $1$ shared expert): if $m$ rows activate $U(m)$ distinct routed experts, effective arithmetic intensity $I_{\mathrm{MoE}}(m)$ equals **{{c2::$\dfrac{4m(K+1)}{U(m)+1}\;\mathrm{FLOP/Byte}$}}**.
 
 Extra
-On `Qwen4-35B-A3B` ($K = 8$), 8-row verification activates $U(8) = 28.23$ distinct routed experts per layer on average; $50.2\%$ of routed tiles serve 1 row (GEMV) while multi-row tiles and the shared expert run tiled GEMM.
+On `Qwen4-35B-A3B` ($K = 8$), 8-row verification activates $U(8) = 28.23$ distinct routed experts per layer on average; $50.2\%$ of routed tiles serve 1 row. Tiles with 1–2 rows use GEMV. Tiles with 3–8 rows and the shared expert run tiled GEMM.
 
 ---
 
