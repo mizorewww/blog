@@ -185,20 +185,6 @@ type contentHooks struct {
 
 // renderContent renders a post body with an edition's renderer.
 func renderContent(markdown goldmark.Markdown, src []byte, hooks contentHooks) (template.HTML, []Heading, error) {
-	srcStr := string(src)
-	cardsSec, err := findCardsSection(srcStr)
-	if err != nil {
-		return "", nil, err
-	}
-	var cardsHTML string
-	if cardsSec != nil {
-		cardsBody := srcStr[cardsSec.contentStartOffset:cardsSec.endOffset]
-		cardsHTML, err = renderCardsDeck(cardsBody, markdown, uiForMarkdown(markdown), hooks)
-		if err != nil {
-			return "", nil, err
-		}
-		src = []byte(srcStr[:cardsSec.startOffset] + srcStr[cardsSec.endOffset:])
-	}
 	// Reserve the article’s permanent citation link even for a heading named BibTeX.
 	ctx := parser.NewContext(parser.WithIDs(headingIDs{"bibtex": true}))
 	doc := markdown.Parser().Parse(text.NewReader(src), parser.WithContext(ctx))
@@ -206,7 +192,7 @@ func renderContent(markdown goldmark.Markdown, src []byte, hooks contentHooks) (
 		return "", nil, err
 	}
 	var toc []Heading
-	err = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+	err := ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if entering && hooks.lead != nil && *hooks.lead == "" && n.Kind() == ast.KindParagraph {
 			*hooks.lead = strings.Join(strings.Fields(plainText(n, src)), " ")
 		}
@@ -241,7 +227,7 @@ func renderContent(markdown goldmark.Markdown, src []byte, hooks contentHooks) (
 	var out bytes.Buffer
 	err = markdown.Renderer().Render(&out, src, doc)
 	// Only Goldmark output crosses the template trust boundary. Raw HTML stays disabled.
-	html := strings.ReplaceAll(out.String(), "<pre>", `<pre tabindex="0">`) + cardsHTML
+	html := strings.ReplaceAll(out.String(), "<pre>", `<pre tabindex="0">`)
 	return template.HTML(html), toc, err
 }
 
@@ -341,7 +327,6 @@ func fencePrefix(trimmed string) (string, string) {
 // readingUnits counts each Han character and each other word once, skipping
 // fenced code and data blocks, which readers scan rather than read.
 func readingUnits(src string) int {
-	src = stripCardsSection(src)
 	units, fence, inWord := 0, "", false
 	for _, line := range strings.Split(src, "\n") {
 		trimmed := strings.TrimSpace(line)

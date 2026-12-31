@@ -11,7 +11,7 @@ import (
 // base script plus only the parts its content uses, compacted and inline.
 type pageScripts map[string]string
 
-var scriptParts = []string{"base", "copy", "draw", "tip", "plot", "cite", "ticker", "toc", "chart-theme", "echart", "widget", "video", "cards", "search", "resume"}
+var scriptParts = []string{"base", "copy", "draw", "tip", "plot", "cite", "ticker", "toc", "chart-theme", "echart", "widget", "video", "search", "resume"}
 
 // loadScripts reads the parts; echarts is the URL echart.js loads ECharts from.
 func loadScripts(echarts string) (pageScripts, error) {
@@ -88,9 +88,6 @@ func (s pageScripts) For(p Page) template.JS {
 		}
 		if strings.Contains(body, ` data-autoplay>`) {
 			parts = append(parts, s["video"])
-		}
-		if strings.Contains(body, `<details class="cards-deck"`) {
-			parts = append(parts, s["cards"])
 		}
 	}
 	if p.Kind == "search" {
