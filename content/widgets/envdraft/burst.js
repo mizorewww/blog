@@ -6,7 +6,7 @@
 //        positions 1..31 + all-match, and the 56.6% break-even line.
 import { el, EN, pills, slider } from "./common.js";
 
-// Exact measurements from release/evidence/turn19.csv (v105 single turn 19, 518 tokens)
+// Exact measurements from release/evidence/turn19.csv (single turn 19, 518 tokens)
 const TURN19 = [
   [1, 8, 8, 1, 21.096],
   [2, 16, 16, 0, 27.254],
@@ -217,7 +217,7 @@ export default async function burst(stage) {
     if (sNo === 1) {
       explain = EN
         ? "Step 1 starts with 8-row neural DFlash2 drafting while matching the bash heredoc prefix."
-        : "第 1 步尚未累积长匹配，先走 8 行 DFlash2 v19 神经草稿开局。";
+        : "第 1 步尚未累积长匹配，先走 8 行 DFlash2 神经草稿开局。";
     } else if (sNo <= 4) {
       explain = EN
         ? "Steps 2–4 match the earlier test script in history and escalate to 16-row copy verification, accepting all 16 rows each time."
@@ -258,7 +258,7 @@ export default async function burst(stage) {
         kpi(
           EN ? `Step ${sNo} / 24` : `第 ${sNo} / 24 步`,
           sNeural
-            ? EN ? "Source: DFlash2 v19 (8-row tree)" : "来源：DFlash2 v19 神经树"
+            ? EN ? "Source: DFlash2 (8-row tree)" : "来源：DFlash2 神经树"
             : EN ? "Source: History copy chain" : "来源：历史长复制链"
         ),
         kpi(

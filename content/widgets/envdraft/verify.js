@@ -7,7 +7,7 @@ const TOTAL_TOKENS = 793;
 
 // Illustrative miniature edit, with example token provenance:
 // segments mark whether EnvDraft commits them via 32-row JSON-escaped copy
-// ("acc"), target anchor/bonus ("tgt"), or DFlash2 v19 neural draft + fix ("fix").
+// ("acc"), target anchor/bonus ("tgt"), or DFlash2 neural draft + fix ("fix").
 const STREAM_TOKENS = [
   ['{"path":', "tgt"], ['"rollout.py",', "acc"], ['"oldText":', "acc"],
   ['"def run(cfg):\\n', "acc"], ['    root = mkdtemp()\\n', "acc"],
@@ -60,7 +60,7 @@ export default async function verify(stage) {
       id: "envdraft",
       cls: "envdraft highlight",
       name: "EnvDraft",
-      sub: EN ? "JSON/AST bank + v19 + 32-row Metal" : "环境候选 + v19 + 32 行验证",
+      sub: EN ? "JSON/AST bank + DFlash2 + 32-row Metal" : "环境候选 + DFlash2 + 32 行验证",
       tps: 378.17,
       totalS: 2.097,
       passes: 68,
