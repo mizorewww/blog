@@ -3,7 +3,7 @@ title: "在 M3 Max 上让 Qwen4 跑到 350 tok/s"
 subtitle: "多算胜，少算不胜"
 subtitle_source: "孙武《孙子兵法·始计篇》"
 subtitle_url: "https://zh.wikisource.org/zh-hans/%E5%AD%AB%E5%AD%90%E5%85%B5%E6%B3%95#%E5%A7%8B%E8%A8%88%E7%AC%AC%E4%B8%80"
-description: "我想让 Qwen4 在 M3 Max 上写代码再快一点。从一次只多了 6 行却写了 793 个 token 的重构说起。"
+description: "在 Splash 的基础上改了改投机解码，让 Qwen4 在 M3 Max 上跑 SWE 任务时达到 350 tok/s 左右。"
 date: 2026-12-30
 tag: "技术"
 tags:
@@ -14,35 +14,15 @@ tags:
   - "agent"
 ---
 
-我想让 M3 Max 上的 Qwen4 写代码再快一点。
+最近想看看自己的 M3 Max 跑 Qwen4 到底能有多快。
 
-## 一、模型花了多少时间在抄代码？
+在 Splash 的基础上改了改投机解码，最后在 SWE 相关的任务上跑到了 350 tok/s 左右。
 
-我在这台 MacBook Pro 上用 [Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a) 跑 4-bit 的 [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit)，接到 [Pi](https://pi.dev/) 里用。下面这次编辑，原版 Splash 每秒能写 215 个 token。
+记录一下折腾的过程。
 
-我让它改一个 Python 脚本 `rollout.py`。里面有个 `run()`，前半截建临时目录，准备测试环境，后半截启动子进程。现在另一处也要用这个环境，我想把前半截抽成一个 `fixture()`。
+## 一、投机解码
 
-改之前文件有 29 行，改完 35 行。多出来的 6 行里还有两行是空的。
-
-Qwen 写了 793 个 token，用了 3.68 秒。
-
-我把这次调用 `edit` 的参数拆开看了一下。
-
-- `oldText` 占 341 个 token。刚刚读进来的 29 行，原样抄一遍，好让 Pi 找到该替换的地方。
-- `newText` 占 397 个 token。把那 29 行拆开，换几个地方，大部分又抄了一遍。
-- 剩下 55 个是工具名、路径和 JSON 格式。
-
-光看 token 数还算不出抄代码花了多少时间。Splash 本来就会从上文找重复的片段[@splash]，如果这 341 个 token 已经抄得很快了，那我在这里也省不了多少。
-
-于是我拿 `oldText` 去输入里找，想看看最长能连续匹配多少个 token。
-
-**18 个。**
-
-## 二、既然知道它要写什么，能不能替它写？
-
-先说一下为什么我在意的是「连续」两个字。
-
-在我这台 128 GB 的 M3 Max 上，让 Qwen 自己一个 token 一个 token 地写，大约是 85 tok/s。Splash 能跑到两百多，靠的是投机解码[@leviathan][@chen]。
+我用的是 4-bit 的 [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit)。在这台 128 GB 的 M3 Max 上，让它自己一个 token 一个 token 地写，大约是 85 tok/s。[Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a)[@splash] 已经用上了投机解码[@leviathan][@chen]，有些编辑请求能跑到两百多。
 
 假设我替 Qwen 猜了三个 token，`a b c`。连同它刚写完的那个 token，一起送进去算一次。四行输入，正好能问它四个问题。
 
@@ -149,11 +129,15 @@ $$
 \mathrm{tok/s} = \frac{\text{平均每步写出的 token 数}}{\text{平均每步耗时（秒）}}
 $$
 
-### 那 341 个 token 去哪儿了？
+## 二、怎么把读过的代码用起来？
 
 从上文抄的办法，做语法纠错的时候就有人用过[@gec]。Splash 里的 Prompt Lookup[@lookup] 会拿刚写完的几个 token，去前文找一模一样的一串。找到了，就把紧跟在后面的那段拿来当草稿。
 
-问题是 Pi 读文件的时候，给模型看的是这样的 Python。
+拿 [Pi](https://pi.dev/) 的一条编辑请求做个例子。这条回放里，模型修改的是 `rollout.py`。`edit` 工具靠 `oldText` 定位要替换的代码，所以模型得把刚读过的那段代码原样写一遍。
+
+整条回复有 793 个 token，光 `oldText` 就占了 341 个。可拿这 341 个 token 去输入里找，最长只能连续匹配 18 个。
+
+把两边的文本放在一起看就明白了。Pi 读文件时，给模型看的是这样的 Python。
 
 ```python
 # read 工具读入上下文的原始文件内容：真实换行符与裸双引号
@@ -1043,7 +1027,7 @@ $$
 
 ### 还是那 793 个 token
 
-我给每一步加了计时，回放开头那次 Python 重构。原版 Splash 平均每步 23.68 毫秒，改完以后 31.25 毫秒。
+我给每一步加了计时，回放前面那条 `rollout.py` 编辑请求。原版 Splash 平均每步 23.68 毫秒，改完以后 31.25 毫秒。
 
 折腾了半天，我把 Qwen 每跑一次的时间优化得更长了。
 
@@ -1106,7 +1090,7 @@ $$
 
 我从自己维护的仓库里挑了三处已经做过的改动，把代码退回去，让原版 Pi 1.11.0 再做一次。
 
-- `extract` 就是开头那道题，抽出准备测试环境的函数。
+- `extract` 要求抽出准备测试环境的函数。前面回放的编辑请求就来自这道题。
 - `exit` 要让基准测试失败时返回非零退出码，同时把失败记录留在 CSV 里。
 - `single` 要让脚本能单独跑一个指定配置，又不能影响原来的多配置对比。
 

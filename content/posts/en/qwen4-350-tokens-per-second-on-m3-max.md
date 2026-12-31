@@ -3,7 +3,7 @@ title: "Making Qwen4 Decode at 350 Tokens/s on an M3 Max"
 subtitle: "what’s past is prologue"
 subtitle_source: "William Shakespeare, The Tempest, Act 2, Scene 1"
 subtitle_url: "https://www.folger.edu/explore/shakespeares-works/the-tempest/read/2/1/#line-2.1.289"
-description: "I wanted Qwen4 to edit code faster on my M3 Max. I started with a Python file that grew by six lines and took 793 tokens to edit."
+description: "How I tuned speculative decoding in Splash to get about 350 tok/s out of Qwen4 on software engineering tasks on my M3 Max."
 date: 2026-12-30
 tag: "Tech"
 tags:
@@ -14,35 +14,15 @@ tags:
   - "Agent"
 ---
 
-I wanted Qwen4 to edit code a little faster on my M3 Max.
+I wanted to see how fast I could get Qwen4 to run on my M3 Max.
 
-## 1. How much time does Qwen spend copying code?
+After tinkering with speculative decoding in Splash, I got it up to about 350 tok/s on software engineering tasks.
 
-I run the 4-bit version of [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit) in [Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a) on my MacBook Pro, with [Pi](https://pi.dev/) as the coding agent. On the edit below I was already getting 215 tokens a second.
+Here’s what I tried.
 
-I had a Python script called `rollout.py`. The first half of `run()` set up a temporary directory for a test. The second half launched a subprocess. I needed the same setup in a second place, so I asked Pi to pull it out into a function called `fixture()`.
+## 1. Speculative decoding
 
-The file went from 29 lines to 35. Two of the six extra lines were blank.
-
-Qwen wrote 793 tokens. It took 3.68 seconds.
-
-I looked at the arguments it passed to `edit`.
-
-- `oldText` took 341 tokens. Qwen copied all 29 lines it had just read so Pi could find the text to replace.
-- `newText` took 397 tokens. Qwen split those lines up, changed a few things and copied most of them a second time.
-- The tool name, path and JSON syntax accounted for the remaining 55.
-
-That still didn't tell me how much time the copying took. Splash already looks for passages it can reuse[@splash]. If it could pick up all 341 tokens in one go, there might be very little left for me to do here.
-
-I searched the input for the longest contiguous match with `oldText`.
-
-**18 tokens.**
-
-## 2. Could I write that part for it?
-
-Here's why I cared about consecutive matches.
-
-Left to generate one token at a time, Qwen manages about 85 tok/s on my 128 GB M3 Max. Splash gets past 200 with speculative decoding[@leviathan][@chen].
+I used the 4-bit version of [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit). Left to generate one token at a time, it manages about 85 tok/s on my 128 GB M3 Max. [Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a)[@splash] already gets past 200 on some edits with speculative decoding[@leviathan][@chen].
 
 Say I guess the next three tokens are `a b c`. I send those three to Qwen along with the last token it wrote. That's four rows of input, enough to ask four questions in one pass.
 
@@ -149,11 +129,15 @@ $$
 \mathrm{tok/s} = \frac{\text{mean tokens written per pass}}{\text{mean seconds per pass}}
 $$
 
-### Where did the other tokens go?
+## 2. Reusing code the model has already read
 
 People have used this trick for grammatical error correction[@gec]. Splash's Prompt Lookup[@lookup] takes the last few tokens of the output, finds the same sequence earlier in the prompt and proposes whatever followed it.
 
-When Pi reads the file, Qwen sees Python like this.
+Take a replay of a [Pi](https://pi.dev/) request to edit `rollout.py`. The `edit` tool uses `oldText` to find the code to replace, so the model has to copy the passage it just read.
+
+Of the 793 tokens in the reply, 341 went into `oldText`. Yet the longest continuous match I could find in the input was just 18 tokens.
+
+The difference is easier to see side by side. When Pi reads the file, Qwen sees Python like this.
 
 ```python
 # Raw file content inside the read tool output: literal newline and quotes
@@ -1100,7 +1084,7 @@ In a replay I already know which file Pi will edit. In everyday use I give it a 
 
 I picked three changes I'd made in repositories I maintain, rolled the code back and gave stock Pi 1.11.0 a go at each one.
 
-- `extract` was the Python fixture from the opening example.
+- `extract` asked Pi to extract a test fixture. The earlier edit replay came from this task.
 - `exit` had to return a nonzero exit code on a benchmark failure and still keep the failed row in the CSV.
 - `single` had to run one named configuration without breaking the existing comparison mode.
 
