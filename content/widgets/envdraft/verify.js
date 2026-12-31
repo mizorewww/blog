@@ -9,7 +9,7 @@ const TOTAL_TOKENS = 793;
 // segments mark whether EnvDraft commits them via 32-row JSON-escaped copy
 // ("acc"), target anchor/bonus ("tgt"), or DFlash2 neural draft + fix ("fix").
 const STREAM_TOKENS = [
-  ['{"path":', "tgt"], ['"rollout.py",', "acc"], ['"oldText":', "acc"],
+  ['{"path":', "tgt"], ['"example.py",', "acc"], ['"oldText":', "acc"],
   ['"def run(cfg):\\n', "acc"], ['    root = mkdtemp()\\n', "acc"],
   ['    write_fixture(root)\\n', "acc"], ['    env = build_env(root)\\n', "acc"],
   ['    proc = launch(env, cfg)\\n', "acc"], ['    return check(proc)",', "acc"],

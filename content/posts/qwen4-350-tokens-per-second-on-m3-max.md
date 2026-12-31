@@ -22,9 +22,11 @@ tags:
 
 ## 一、投机解码
 
-我用的是 4-bit 的 [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit)。在这台 128 GB 的 M3 Max 上，让它自己一个 token 一个 token 地写，大约是 85 tok/s。[Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a)[@splash] 已经用上了投机解码[@leviathan][@chen]，有些编辑请求能跑到两百多。
+我在一台 128 GB 的 M3 Max 上用 [Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a)[@splash] 跑 4-bit 的 [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit)。Splash 是在 Mac 上运行模型的推理引擎。让 Qwen 自己一个 token 一个 token 地写，大约是 85 tok/s。开了投机解码[@leviathan][@chen]，有些编辑请求能跑到两百多。
 
-假设我替 Qwen 猜了三个 token，`a b c`。连同它刚写完的那个 token，一起送进去算一次。四行输入，正好能问它四个问题。
+比如模型写到 `return`，我猜后面会接 `a + b`。这几步可以先让一个小模型猜，也可以从文件里找现成的代码。猜出来的这段就叫草稿。
+
+为了看清猜错了怎么办，下面把三个候选 token 简写成 `a b c`。连同 Qwen 刚写完的那个 token，一起送进去算一次。输入矩阵里一个 token 占一行，每行预测紧跟在它后面的 token。
 
 ```sketch title="猜错第三个，为什么还能写出三个？" note="蓝色为每行在因果掩码下能看见的输入前缀；青色为猜中保留的词；砖红色为首个分歧处的目标模型纠错词；最后一行因读过错误草稿 c 而作废。"
 <svg viewBox="0 0 704 252">
@@ -131,30 +133,42 @@ $$
 
 ## 二、怎么把读过的代码用起来？
 
-从上文抄的办法，做语法纠错的时候就有人用过[@gec]。Splash 里的 Prompt Lookup[@lookup] 会拿刚写完的几个 token，去前文找一模一样的一串。找到了，就把紧跟在后面的那段拿来当草稿。
+让编程助手改代码，模型经常得把刚读过的代码再抄一遍。
 
-拿 [Pi](https://pi.dev/) 的一条编辑请求做个例子。这条回放里，模型修改的是 `rollout.py`。`edit` 工具靠 `oldText` 定位要替换的代码，所以模型得把刚读过的那段代码原样写一遍。
-
-整条回复有 793 个 token，光 `oldText` 就占了 341 个。可拿这 341 个 token 去输入里找，最长只能连续匹配 18 个。
-
-把两边的文本放在一起看就明白了。Pi 读文件时，给模型看的是这样的 Python。
-
-```python
-# read 工具读入上下文的原始文件内容：真实换行符与裸双引号
-def run():
-    return "test"
-```
-
-写回去的时候，同一段代码成了 JSON 字符串。
+比如 [Pi](https://pi.dev/) 里有个修改文件的工具叫 `edit`。假设要给一个 Python 函数加上类型标注，模型需要生成类似这样的参数。
 
 ```json
-// edit 工具调用参数里的 JSON 字符串：转义为 \n 与 \"
-"def run():\n    return \"test\""
+{
+  "path": "example.py",
+  "oldText": "def add(a, b):\n    return a + b",
+  "newText": "def add(a: int, b: int) -> int:\n    return a + b"
+}
 ```
 
-一个换行变成了反斜杠和字母 `n`，引号前面也多了反斜杠。人看着还是那几行代码，分词以后，连着缩进一起切出来的 token ID 都变了。
+Pi 会在 `path` 指定的文件里找到 `oldText`，然后把它替换成 `newText`。
 
-那我也转义一遍好了。
+这里的 `oldText` 必须和原文件里的内容完全一致。而模型在改文件之前，通常已经调用过 `read`，把这段代码读进了上下文。连 `newText` 里的 `return a + b` 也可以直接抄。
+
+做语法纠错的时候就有人用过这个办法[@gec]。Splash 里的 Prompt Lookup[@lookup] 会拿刚生成的几个 token 去前文里搜索，找到相同的片段，就把后面的内容拿来当草稿。
+
+不过这里有个小问题。模型读文件的时候，看到的是：
+
+```python
+def add(a, b):
+    return a + b
+```
+
+写进 `oldText` 的时候，同一段代码变成了 JSON 字符串。
+
+```json
+"def add(a, b):\n    return a + b"
+```
+
+换行变成了反斜杠和字母 `n`，如果代码里有双引号，前面也会多一个反斜杠。分词的时候，换行和缩进可能被切在一起，连着几处的 token ID 都对不上了。
+
+我从实际的编辑请求里拿了一条出来。任务是把准备测试环境的代码抽成一个 Python 函数。整条回复有 793 个 token，其中 `oldText` 占了 341 个。直接拿这 341 个 token 去输入里找，最长只能连续匹配 18 个。
+
+那我提前把读过的文件也做一遍 JSON 转义，再分词不就好了？
 
 GPU 还在读提示词的时候，我让 CPU 把刚读过的文件按函数和类切开，参考文件名、提到的标识符和最近的报错，挑两段最可能要改的。按 Pi 的格式填好路径和 `oldText`，转成 JSON，再分词。结果单独放在旁边供查找，不往提示词里加东西。
 
@@ -173,11 +187,11 @@ GPU 还在读提示词的时候，我让 CPU 把刚读过的文件按函数和�
 
   <text class="small b ink" x="24" y="130">原版查找：直接在原始文件 token 流中搜 JSON 字符串</text>
   <text class="end mono b accent" x="680" y="130">18 / 341 tok (5.3%)</text>
-  <text class="mono small mute" x="24" y="150">文件原文: def run():  ↵      return "test"   ≠   工具参数: def run():\n    return \"test\"</text>
+  <text class="mono small mute" x="24" y="150">源码: return 前是换行 ↵    JSON: def add(a, b):\n    return a + b</text>
   <rect x="24" y="162" width="656" height="14" rx="3" fill="var(--line)"/>
   <rect x="24" y="162" width="34.6" height="14" rx="3" fill="var(--clay)"/>
 
-  <text class="small b ink" x="24" y="198">EnvDraft：CPU 按 AST 切片并预做 JSON 转义与分词（不占提示词长度）</text>
+  <text class="small b ink" x="24" y="198">CPU 先把代码转成 JSON 再分词，不占用提示词长度</text>
   <text class="end mono b" x="680" y="198" fill="var(--teal-ink)">341 / 341 tok (100%)</text>
   <rect x="24" y="212" width="656" height="14" rx="3" fill="var(--teal)"/>
 </svg>
@@ -194,23 +208,25 @@ GPU 还在读提示词的时候，我让 CPU 把刚读过的文件按函数和�
 
   <text class="small b ink" x="18" y="140">原版直接查原文</text>
   <text class="end mono b accent" x="322" y="140">18 / 341</text>
-  <text class="mono small mute" x="18" y="160">↵ 与 "test" ≠ \n 与 \"test\"</text>
+  <text class="mono small mute" x="18" y="160">源码里的换行 ↵ 变成 JSON 里的 \n</text>
   <rect x="18" y="172" width="304" height="13" rx="3" fill="var(--line)"/>
   <rect x="18" y="172" width="16.1" height="13" rx="3" fill="var(--clay)"/>
 
-  <text class="small b ink" x="18" y="212">CPU 预转义 AST 切片</text>
+  <text class="small b ink" x="18" y="212">CPU 先把代码转成 JSON</text>
   <text class="end mono b" x="322" y="212" fill="var(--teal-ink)">341 / 341</text>
   <text class="small mute" x="18" y="232">连同工具头尾共 384 tok 一次对齐</text>
   <rect x="18" y="246" width="304" height="13" rx="3" fill="var(--teal)"/>
 </svg>
 ```
 
-在 `rollout.py` 这次编辑里，连工具名和路径也算上，一共备好了 384 个 token。Qwen 从头到尾都同意了。
+在这条抽取函数的请求里，工具名和路径占 37 个 token，原文占 341 个，接下来还有 6 个刚好写到 `newText` 的开引号。合计 384 个，Qwen 全收下了。
 
-我又翻了六道任务里的 110 条回复，数了一下每个位置往后至少能抄对 8 个 token 的比例。`edit` 这一类从 42.8% 到了 72.1%。写 Bash 脚本就没这么大的便宜可占了。上一条命令往往就在对话里，连格式都不用改。
+我又翻了六道任务里的 110 条回复。对每个位置，我都试着从那里往后抄，看能不能连续抄对至少 8 个 token。只在上文里查找，`edit` 有 42.8% 的位置能做到。把 CPU 备好的草稿也拿来查，这个比例到了 72.1%。
 
-```data title="哪些回复可以从上文抄？" bars="原生查找,环境候选池" mark="Edit 文件编辑" note="统计口径：在每个真实输出锚点仅利用此前可见的消息生成候选，要求自锚点起至少连续命中 8 个正确 token。Edit 回合提升最为显著。"
-智能体回合类型 | 回复数 | 计分 token | 原生查找 | 环境候选池
+有些命令会把整段脚本夹在 `<<'EOF'` 和 `EOF` 之间交给 Bash 执行，表里叫 Bash heredoc。上一次的命令往往就在对话里，连格式都不用改，所以多做一步转义没什么帮助。
+
+```data title="哪些回复可以从上文抄？" bars="只查上文,加上预处理" mark="Edit 文件编辑" note="统计口径：在每个真实输出锚点仅利用此前可见的消息生成候选，要求自锚点起至少连续命中 8 个正确 token。Edit 回合提升最为显著。"
+智能体回合类型 | 回复数 | 计分 token | 只查上文 | 加上预处理
 Bash heredoc 脚本 | 28 | 15426 | 55.5% | 55.6%
 Edit 文件编辑 | 4 | 2764 | 42.8% | 72.1%
 Write 整文件写入 | 11 | 8138 | 33.6% | 33.8%
@@ -222,11 +238,12 @@ Read 读文件调用 | 11 | 1832 | 9.3% | 13.4%
 
 ### 顺便让 TypeScript 帮个忙
 
-重命名也有点像抄代码。比如把 `Writer.put` 改成 `saveRecord`，下面两行里只有第一行该改。
+假设 `writer` 是 `Writer` 的实例，`alarm` 是另一个类的实例。两个类碰巧都有个方法叫 `put`。把 `Writer.put` 改名为 `saveRecord`，调用方该怎么改？
 
-```ts
-writer.put(x)
-alarm.put(x)
+```diff
+- writer.put(x)
++ writer.saveRecord(x)
+  alarm.put(x)
 ```
 
 编辑器里的重命名本来就会做这件事。我在一组单独的实验里，给它接了个常驻后台的 [TypeScript 语言服务](https://github.com/mizorewww/envdraft/blob/9cc6c986230a1c4f6a843f8c6753bd6db8e8ca76/router/rename.cjs)。它只看 Pi 这轮会话读过的文件，在内存里把调用方也改好，留着当草稿。
@@ -268,7 +285,7 @@ alarm.put(x)
 </svg>
 ```
 
-这组实验里有个挺好用的对照。把 Splash 自带的查找关掉，光靠小模型 DFlash2 猜，反倒从 358 跑到了 393 tok/s。每次快写到方法名，查找器就把那个刚被改掉的 `put` 又递了回来。
+把 Splash 自带的查找关掉，光靠它用来猜后续几个 token 的小模型 DFlash2，速度反倒从 358 到了 393 tok/s。原因就出在 `writer.` 后面。查找器从老文件里找到了 `writer.put`，可 Qwen 要写的是 `writer.saveRecord`。
 
 换成 TypeScript 给的草稿能跑到 401 tok/s。准备草稿的耗时中位数是 4.09 毫秒，60 次都赶在解码开始前做完了。
 
@@ -288,7 +305,7 @@ alarm.put(x)
   "yAxis": {
     "type": "category",
     "inverse": true,
-    "data": ["原生前缀查找", "整词文本替换", "冻结自动路由", "纯神经草稿", "TS 编译器起草"]
+    "data": ["原生前缀查找", "整词文本替换", "固定路由策略", "纯神经草稿", "TS 编译器起草"]
   },
   "series": [
     {
@@ -306,7 +323,7 @@ alarm.put(x)
 }
 ```
 
-当然，编译器就算改对了整个文件，也猜不到 Qwen 这次打算先解释两句，还是干脆发一条 `sed` 命令。
+编译器能找出哪些调用该改，却不知道 Qwen 打算怎么改。它可能先写两句解释，也可能直接发一条 `sed` 命令。连下一段是 JSON 还是 Shell 命令都还不一定。
 
 所以每一步我都得选一次用谁的草稿。我拿 5,358 步记录训练了一棵回归树，主要看已经对上了多长、后面还有多少可以接着抄、几个来源猜得是否一样，以及最近几次分别猜得怎么样。没把握多猜对几个，就让 Splash 照旧跑。
 
@@ -314,7 +331,7 @@ alarm.put(x)
 
 我在折腾长段复制的时候，Splash 上游刚好有个 [PR #1186](https://github.com/incoai/splash/pull/1186)。发现模型一直在抄前文，就把准备往后抄的长度从 32 加到 64、128，最多可以到 256，中间省得再去问小模型。
 
-我把这个分支编出来，找了七道题，开关各跑了三轮。它一共提了 5,129 个候选，Qwen 收下了 5,051 个，接受率 98.48%。
+我把这个分支编出来，选了七道题，有整份文件照抄的，有只改几行的，也有从头写函数的。保持输入和输出相同，分别开关这项长复制功能，各跑了三轮。打开时，它提前准备了 5,129 个候选，Qwen 收下了 5,051 个，接受率 98.48%。
 
 然后我数了一下 Qwen 跑了几次。
 
@@ -329,7 +346,9 @@ alarm.put(x)
 SPLASH_TARGET_VERIFY_ROWS = 16u
 ```
 
-原来的查找器在这些容易抄的地方，往往已经能填满 15 个候选了。再加上开头一个已知的 token，正好 16 行。就算提前准备好 256 个，送到 GPU 那里还是得分 16 次算。
+这里的 16 行指的是送进 Qwen 的输入矩阵，和源文件有几行没关系。第一行放上一步已经确定的 token，剩下 15 行放草稿。全猜对时，Qwen 还能给出第 16 个 token。
+
+在容易抄的地方，原来的查找器就能填满 15 行了。把备好的草稿加长到 256 个 token，GPU 还是得分 16 次算。
 
 ### 把 16 改成 32
 
@@ -337,7 +356,7 @@ SPLASH_TARGET_VERIFY_ROWS = 16u
 
 在稠密层里，这很好理解。好不容易从内存里把权重读了一遍，顺手就能给好几行用。4-bit 的权重一个占半字节，每行做一次乘加，算两次浮点运算。一次算 $m$ 行，每读一个字节就能做 $4m$ 次运算。
 
-Qwen4 是 MoE，麻烦一点。每行都要用一个共享专家，再从 256 个路由专家里选 8 个。两行选到同一个专家，那部分权重才有机会共用。
+Qwen4 用了混合专家模型（MoE）。可以把每个专家看成一小组有自己权重的网络层。每个 token 都经过一个共享专家，还会从 256 个路由专家里选 8 个。两个 token 选中了同一个专家，算这一部分时就有机会共用权重。
 
 ```sketch title="几行输入能共用多少权重？" note="紫色代表从统一内存读入的权重块。稠密层中 4 行输入 100% 共用同一块权重；MoE 层中不同候选词可能路由至不同专家，有效算术强度取决于去重后的激活专家数 U(m)。"
 <svg viewBox="0 0 704 214">
@@ -399,15 +418,17 @@ Qwen4 是 MoE，麻烦一点。每行都要用一个共享专家，再从 256 �
 
 我记了 8,720 次 8 行验证的专家分配。每层一共选 64 次，平均选到 28.23 个不同的路由专家。虽然没法像稠密层那样把权重用足八遍，还是值得试试。
 
-直接把 Metal 内核的 `Rows` 改成 32，连编译都过不了。原来的写法要给一个线程组分配超过 52 KiB 的共享内存，机器只给 32 KiB。
+验证草稿的 GPU 程序是用 Metal 写的。我先试着把内核里的 `Rows` 从 16 改成 32。编译就没过。一起干活的一组 GPU 线程可以共用一小块高速内存，M3 Max 每组最多给 32 KiB，原来的写法要用掉 52 KiB 以上。
 
 占地方的那块暂存区，恰好是用来处理猜错的。
 
 ### 如果第 18 行错了
 
-假设算完 32 行，只能留下前 17 行。普通注意力层把 KV Cache 的写指针退回去，下次覆盖后面那 15 行就行。
+假设算完 32 行，只能留下前 17 行。普通注意力层会给每个位置各存一对向量。以后要找这段内容，拿 Key 做匹配，从 Value 里取信息。这些向量存放的地方叫 KV Cache。
 
-偏偏 Qwen4 有四分之三的层用的是 Gated DeltaNet。它每读一行，就在上一次的状态上更新一次。手里拿着的是 $S_{32}$，下一步要用的却是 $S_{17}$。
+第 18 行开始都不要了，把写指针退回去，下次从那里覆盖就行。
+
+Qwen4 有四分之三的层用的是 Gated DeltaNet（GDN）。这里每一行都在改同一份状态。比如用 $f_{18}$ 表示读第 18 行时做的更新，那 $S_{18}=f_{18}(S_{17})$。等 32 行都算完，手里只有 $S_{32}$，下一步却得从 $S_{17}$ 接着算。
 
 $$
 S_{17} = (f_{17} \circ f_{16} \circ \cdots \circ f_1)(S_0)
@@ -438,7 +459,7 @@ $$
   <text class="caps" x="24" y="156">APPLE SILICON 32 KIB THREADGROUP SRAM · 三项内核内存瘦身</text>
 
   <g class="node clay"><rect x="24" y="170" width="208" height="58" rx="6"/><text class="mid b" x="128" y="188">朴素翻倍 32 行 GDN</text><text class="mid small" x="128" y="208">&gt; 52 KiB（超出 32 KiB 硬件上限）</text></g>
-  <g class="node teal"><rect x="248" y="170" width="208" height="58" rx="6"/><text class="mid b" x="352" y="188">Chain32 流式 GDN + 分块索引</text><text class="mid small" x="352" y="208">省去 pending 块 · 复用查询死区</text></g>
+  <g class="node teal"><rect x="248" y="170" width="208" height="58" rx="6"/><text class="mid b" x="352" y="188">逐行恢复状态，分组打分</text><text class="mid small" x="352" y="208">复用查询矩阵占过的空间</text></g>
   <g class="node blue"><rect x="472" y="170" width="208" height="58" rx="6"/><text class="mid b" x="576" y="188">串联 MoE 精简暂存</text><text class="mid small" x="576" y="208">8,464 → 5,392 B (-36.3% SRAM)</text></g>
 </svg>
 <svg viewBox="0 0 340 346">
@@ -458,12 +479,12 @@ $$
   <line x1="18" y1="146" x2="322" y2="146" stroke="var(--line)" stroke-dasharray="3 3"/>
   <text class="caps" x="18" y="168">THREADGROUP SRAM · 内存压缩</text>
   <g class="node clay"><rect x="18" y="180" width="304" height="44" rx="5"/><text class="mid b" x="170" y="196">朴素翻倍 32 行 GDN：&gt; 52 KiB</text><text class="mid small" x="170" y="213">超出 Apple Silicon 32 KiB 线程组上限</text></g>
-  <g class="node teal"><rect x="18" y="232" width="304" height="44" rx="5"/><text class="mid b" x="170" y="248">Chain32 流式读取 + 死区复用</text><text class="mid small" x="170" y="265">1–32 行任意截断状态测试全部逐位通过</text></g>
+  <g class="node teal"><rect x="18" y="232" width="304" height="44" rx="5"/><text class="mid b" x="170" y="248">逐行读取，复用查询矩阵的空间</text><text class="mid small" x="170" y="265">1–32 行任意截断状态测试全部逐位通过</text></g>
   <g class="node blue"><rect x="18" y="284" width="304" height="44" rx="5"/><text class="mid b" x="170" y="300">MoE 暂存：8,464 → 5,392 B (-36.3%)</text><text class="mid small" x="170" y="317">4,718,592 个投影输出值逐字节一致</text></g>
 </svg>
 ```
 
-我把可能停下来的 32 个位置都试了一遍，确认能从中间接着写。然后拿前面那个 PR 做对照，给两边喂完全一样的 31 个候选，只改一次算几行。
+我把可能停下来的 32 个位置都试了一遍，确认能从中间接着写。然后用 Splash [PR #1186](https://github.com/incoai/splash/pull/1186) 里那套长复制逻辑准备 31 个候选，加上开头已确定的一个 token，正好 32 行。两边输入完全相同，一边算两次 16 行，一边算一次 32 行。
 
 ```data title="同样的 31 个候选，分几次验？" bars="处理同段候选耗时 (ms)" mark="1 × 32 行" note="57 个不同前缀起点 × 4 轮轮换重启 = 228 组严格配对；28 组完整请求输出 token ID 跨臂完全一致。1 × 32 行在全部 228 组中均快于 2 × 16 行。"
 物理调用次数 × 行数 | 处理同段候选耗时 (ms) | GPU 纯核耗时 (ms) | 整套题合并吞吐 (tok/s)
@@ -502,7 +523,14 @@ $$
 
 大概要有六成把握能用上后半截。我实际写得保守一些。上一步已经抄满，回头看有至少 64 个 token 连续匹配，往前又能拿出 31 个不含停止符的候选，我才用 32 行。
 
-下面这次回放可以直接跳到第 18 步。前面连着 13 步，每步都写了 32 个 token。到了真正要改代码的地方，这一步只写了两个。
+下面这段回放里，模型连续写了两份 Python 测试脚本。第一份只测一种配置，第二份要把三种配置放在一起比较。写到脚本第 38 行，传给命令行工具的参数才有了变化。
+
+```diff
+- '--modes', 'swe'
++ '--modes', 'stock', 'swe', 'fusion'
+```
+
+图里每根柱子是 Qwen 的一次验证。抄第二份脚本的前 37 行时，它连续 13 次都写满了 32 个 token。点第 18 根柱子，刚好轮到改参数，这一步只留下两个 token。
 
 ```widget src="../widgets/envdraft/burst.js" title="第 18 步只写了两个 token" note="数据均来自 M3 Max 实机日志（turn19.csv 与 width.csv）。可切换顶部标签分别体验真实轨迹回放与首个错误位置注入。"
 ../images/envdraft/w-burst.png | 静态图：单条 518-token 回复在 24 个验证步中的验证行数与实际提交长度，第 5–17 步连续 13 次满额提交 32 行（共 416 token，局部 641.5 tok/s），第 18 步在修改行处仅提交 2 个 token 并立即切回 8 行神经草稿
@@ -511,15 +539,15 @@ $$
 
 ## 四、剩下的代码怎么办？
 
-还记得 `rollout.py` 那 384 个全猜对的 token 吗？最后几个字符是：
+Pi 的 `edit` 工具先要一段用来定位的旧代码 `oldText`，再要一段用来替换它的新代码 `newText`。拿抽取测试准备函数的任务来说，CPU 把原文转义好，连同路径和工具参数，一直能抄到这里：
 
 ```text
 ", "newText": "
 ```
 
-旧代码抄完了。
+到了右边这个引号后面，新函数叫什么，参数怎么传，原来的调用方怎么改，文件里就没有现成的答案了。
 
-新函数叫什么，参数怎么传，调用它的地方怎么写，这些就得靠 DFlash2 猜了。它一次猜 7 个 token。怎么才算猜得好？
+Splash 让一个叫 DFlash2 的小模型一次猜 7 个 token，再由 Qwen 从头检查，碰到第一个不一样的地方就停。下面两份草稿，你会选哪份？
 
 ```sketch title="同样猜对六个，能用上几个？" note="青色为沿正确前缀连续命中并保留的词；砖红色为首个分歧点（由目标模型输出正确词替代）；灰色虽碰巧与参考答案相同，但因前缀已断而全部作废。"
 <svg viewBox="0 0 704 198">
@@ -582,25 +610,25 @@ $$
 
 $A_a$ 和 $B_b$ 是两个词各自的向量，$g(h_i)$ 让搭配分随上下文变化。要是前面选了 `raise`，这时再去查 `ValueError` 对应的分数就行。
 
-我想改的是训练时怎么算分。把连续猜对的个数记作 $A$。假设沿着正确答案往下走，第 $i$ 个位置猜对的条件概率是 $p_i$。要连续猜对至少 $j$ 个，前面每一个都得对。
+我想改的是训练时怎么算分。比如草稿第二个位置错了，连续猜对的长度 $A$ 就是 1。用 $p_i$ 表示前面都对的条件下，第 $i$ 个也对的概率。想留下前三个，概率就是 $p_1p_2p_3$。写成一般形式：
 
 $$
 P(A \ge j) = \prod_{i=1}^{j} p_i
 $$
 
-把「至少一个」「至少两个」一直加到「至少七个」，就是平均能猜对多长。再加上 Qwen 自己给的一个，得到每步写出的长度。
+比如连续猜对三个，就给「至少一个」「至少两个」「至少三个」各贡献一次。把这些概率加起来，就得到了平均能猜对几个。算上 Qwen 自己给的一个，$k$ 个候选每步能写出的长度 $L$ 的期望是：
 
 $$
 \mathbb{E}[L] = 1 + \sum_{j=1}^{k} \prod_{i=1}^{j} p_i
 $$
 
-这里 $k=7$。我想直接拿这个式子训练。先算正确答案 $y_i$ 比最强的对手高几分，前一个词用标准答案，简写掉了。
+这里 $k=7$。训练时我知道正确答案 $y_i$，可以先看看它和得分最高的错误答案差多少。比如正确的 `raise` 得了 5 分，最高的错误答案 `return` 得了 3 分，分差 $m_i$ 就是 2。下面的 $S_i$ 都用正确的前一个词来算。
 
 $$
 m_i = S_i(y_i) - \max_{v \ne y_i} S_i(v)
 $$
 
-只看正负没法求导，我用 $s_i=\sigma(m_i/\tau)$ 代替，温度 $\tau=0.75$。去掉那个常数 1，奖励就写成了这样。
+分差大于零算赢，小于零算输。直接按输赢打分没法求导，我用一条平滑的曲线 $s_i=\sigma(m_i/\tau)$ 代替，$\sigma$ 是 sigmoid，温度 $\tau=0.75$。打平时得 0.5 分，领先越多越接近 1。用这个分数替换 $p_i$，再去掉常数 1，就能拿连续猜对的长度当训练奖励了。
 
 $$
 \boxed{R_{\mathrm{prefix}} = \sum_{j=1}^{7} \prod_{i=1}^{j} s_i}
@@ -693,7 +721,9 @@ $$
 
 ### 日志里少了很多起点
 
-还有件事。原来的小模型从第 0 个位置开始，猜对四个，下一次就从第 5 个位置开始。日志里也只留了这两次的输入。
+训练数据来自 Pi 的对话记录。我把每次调用小模型前的输入当作一道练习题，让它猜接着会写什么。
+
+假设从位置 0 开始，草稿猜对四个，Qwen 再给一个，下一次就从位置 5 开始。日志里有从 0 和 5 起步的两道题。
 
 换了个小模型，万一它多猜对一个呢？它得从第 6 个位置接着猜，训练时却没见过从这里起步的样子。
 
@@ -744,9 +774,9 @@ $$
 </svg>
 ```
 
-我把 Pi 写过的回复重新过了一遍，每个位置都用前面已经确认的 KV 还原一次输入。这样原来的 9,833 个起点就变成了 43,097 个。
+我把 Pi 写过的回复重新过了一遍。比如从位置 6 开始，就只用到这里为止已经确认的内容，恢复小模型当时能看到的键值缓存（KV Cache）。后面写了什么只拿来当答案。每个位置都这样做一遍，9,833 个起点就变成了 43,097 个。
 
-训练用了一张 RTX A6000，给五层草稿网络做 rank 64 的 LoRA，连同卷积系数和 RMSNorm 的增益一起，一共训练了 1,223 万个参数。跑在 Mac 上的时候已经合回原权重了。Qwen 本身没动。
+训练用了一张 RTX A6000。五层草稿网络里，我用 LoRA 给权重学了一份低秩的改动，秩取 64。连同卷积系数和 RMSNorm 的增益，一共训练了 1,223 万个参数。跑在 Mac 上之前就把这份改动合回了草稿权重，Qwen 本身没动。
 
 为了单看这次微调有没有用，我关掉了所有查找，每次固定算 8 行。测试用 Python 标准库 `string` 和 `filecmp` 的 26 段回复，训练时都没见过。
 
@@ -762,9 +792,18 @@ $$
 
 ## 五、让小模型也能看到前面读过的代码
 
-Pi 第 2 轮读了函数定义，第 15 轮才用到。Qwen 还记得参数的顺序，DFlash2 却只看得到最近 2,048 个 token。跑一次测试，光终端输出就能把函数定义挤出去。
+假设 Pi 读文件时看到了这样一个函数定义。
 
-好在 Qwen 的稀疏注意力层已经替我给前文打过分了，每 4 个 token 一块。那我把分高的几块 KV Cache 拿回来，塞进 DFlash2 的窗口里不就行了？
+```python
+def copy_file(source, destination):
+    ...
+```
+
+隔了十几轮，模型要写 `copy_file(` 后面的参数。第一个该填源路径还是目标路径？Qwen 还能回头看定义，负责猜接下来几个 token 的 DFlash2 却只能看最近的 2,048 个 token。中间跑一次测试，光终端输出就能把函数定义挤出去。
+
+为了省得再读一遍文件，我想直接用小模型读到函数定义时存下的 Key 和 Value。问题是，窗口里位置有限，从前文里挑哪几段？
+
+Qwen 的稀疏注意力层每次验证时，已经把历史按每 4 个 token 一块打过分了。比如写到函数名时，定义所在的那一块如果得分够高，就能用这个分数把它找回来。
 
 去掉当前这个位置，还剩 2,047 个。我留下最近的 515 个，用上一轮最后一个已接受位置的分数，挑出 383 块历史记录，按原来的先后顺序填满剩下的 1,532 个位置。
 
@@ -824,7 +863,7 @@ Pi 第 2 轮读了函数定义，第 15 轮才用到。Qwen 还记得参数的�
 </svg>
 ```
 
-我在两个没参与训练的项目里选了 1,198 个起点，分别跑了一遍。
+我从两个没参与训练的项目里选了 1,198 个位置。每个位置都让小模型猜两遍，一遍只看最近的内容，一遍用检索后的窗口。两边都数 Qwen 从头连续收下了多少个 token。
 
 只看最近的内容，能留下 4,892 个 token。费了番工夫把前面相关的代码找回来，只剩 4,406 个了。少了将近 10%。
 
@@ -834,7 +873,9 @@ Pi 第 2 轮读了函数定义，第 15 轮才用到。Qwen 还记得参数的�
 
 对 DFlash2 来说，它和眼前这个词还隔着 10,800 个位置。这个距离远远超过了它训练时见过的窗口。
 
-把 RoPE[@rope] 拆成一对一对的维度来看，每一对都是平面上的一次旋转。设这对维度的角频率为 $\omega$。
+这是旋转位置编码（RoPE）[@rope] 留下的位置信息。做注意力计算时，当前位置用一个叫 Query 的向量去匹配缓存里的 Key。两个向量都按各自的位置转过，匹配时就能看出它们隔了多远。
+
+把向量拆成一对一对的维度来看，每一对都是平面上的一次旋转。设这对维度的角频率为 $\omega$。
 
 $$
 R_\theta = \begin{bmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{bmatrix}
@@ -969,17 +1010,17 @@ $$
 
 ## 六、最后到底快了多少？
 
-我把这些改动放在了 [EnvDraft](https://github.com/mizorewww/envdraft) 里。下图是一次请求走过的路径。CPU 在旁边备好可以抄的片段，DFlash2 负责猜剩下的，最后都要经过同一个 Qwen。
+我把对 Splash 的这些改动放在了 [EnvDraft](https://github.com/mizorewww/envdraft) 里。比如模型要改一段代码，CPU 先把能从文件里抄的部分备好，小模型 DFlash2 也能给出猜测。每一步选一份草稿，再让 Qwen 一起检查里面的 token。
 
 ```sketch title="一次编辑请求在 EnvDraft 里怎么走" note="橙色为 CPU 异步构建的结构化环境与语义候选；蓝色为 GPU 五层神经草稿模型与 RoPE 虚拟历史窗口；青色为冻结的 Qwen4-35B-A3B 目标验证器，所有候选均须通过目标模型逐步核验后方可提交。"
 <svg viewBox="0 0 704 298">
   <rect class="panel" x="0" y="0" width="224" height="298" rx="12"/>
   <text class="caps" x="18" y="24">CPU · 环境与语义候选库</text>
-  <g class="node orange"><rect x="18" y="40" width="188" height="44" rx="6"/><text class="mid b" x="112" y="55">AST 切片与工具协议转义</text><text class="mid small" x="112" y="73">预拼 JSON oldText / Shell 片段</text></g>
+  <g class="node orange"><rect x="18" y="40" width="188" height="44" rx="6"/><text class="mid b" x="112" y="55">按函数切分，再做转义</text><text class="mid small" x="112" y="73">预拼 JSON oldText / Shell 片段</text></g>
   <g class="node orange"><rect x="18" y="94" width="188" height="44" rx="6"/><text class="mid b" x="112" y="109">TypeScript 语言服务实验</text><text class="mid small" x="112" y="127">符号绑定解析与跨作用域重命名</text></g>
   <g class="node plain"><rect x="18" y="148" width="188" height="38" rx="6"/><text class="mid b" x="112" y="167">历史后缀与跨轮检索索引</text></g>
   <path class="edge" d="M112 186 V206" marker-end="url(#arrow)"/>
-  <g class="node violet"><rect x="18" y="210" width="188" height="66" rx="6"/><text class="mid b" x="112" y="229">Fusion 锦标赛决策树路由</text><text class="mid small" x="112" y="248">匹配长度 · 跨源共识 · 近 8 步反馈</text><text class="mid small" x="112" y="264">与 GPU 预填充并行，零提示词膨胀</text></g>
+  <g class="node violet"><rect x="18" y="210" width="188" height="66" rx="6"/><text class="mid b" x="112" y="229">用决策树选择草稿</text><text class="mid small" x="112" y="248">匹配长度 · 跨源共识 · 近 8 步反馈</text><text class="mid small" x="112" y="264">与 GPU 预填充并行，零提示词膨胀</text></g>
 
   <rect class="panel" x="240" y="0" width="224" height="298" rx="12"/>
   <text class="caps" x="258" y="24">GPU · 神经起草与虚拟窗口</text>
@@ -992,7 +1033,7 @@ $$
 
   <rect class="panel" x="480" y="0" width="224" height="298" rx="12"/>
   <text class="caps" x="498" y="24">METAL · 冻结目标模型验证</text>
-  <g class="node teal"><rect x="498" y="40" width="188" height="72" rx="6"/><text class="mid b" x="592" y="58">Qwen4-35B-A3B (4-bit)</text><text class="mid small" x="592" y="77">Chain32 宽验证器（8 / 16 / 32 行）</text><text class="mid small" x="592" y="95">重专家优先 · 5.27 KiB 精简线程组</text></g>
+  <g class="node teal"><rect x="498" y="40" width="188" height="72" rx="6"/><text class="mid b" x="592" y="58">Qwen4-35B-A3B (4-bit)</text><text class="mid small" x="592" y="77">批量验证（8 / 16 / 32 行）</text><text class="mid small" x="592" y="95">重专家优先 · 5.27 KiB 精简线程组</text></g>
   <path class="edge" d="M446 243 H466 V76 H494" marker-end="url(#arrow)"/>
   <path class="edge" d="M592 112 V134" marker-end="url(#arrow)"/>
   <g class="node plain"><rect x="498" y="138" width="188" height="58" rx="6"/><text class="mid b" x="592" y="156">精确状态提交与分歧回滚</text><tex class="mid small" x="592" y="178">S_r = (f_r \circ \cdots \circ f_1)(S_0)</tex></g>
@@ -1003,11 +1044,11 @@ $$
 <svg viewBox="0 0 340 554">
   <rect class="panel" x="0" y="0" width="340" height="170" rx="12"/>
   <text class="caps" x="16" y="24">1 · CPU 环境与语义起草</text>
-  <g class="node orange"><rect x="16" y="38" width="148" height="46" rx="6"/><text class="mid b" x="90" y="54">AST / JSON 转义</text><text class="mid small" x="90" y="72">oldText 候选块</text></g>
+  <g class="node orange"><rect x="16" y="38" width="148" height="46" rx="6"/><text class="mid b" x="90" y="54">切分代码并转义</text><text class="mid small" x="90" y="72">oldText 候选块</text></g>
   <g class="node orange"><rect x="176" y="38" width="148" height="46" rx="6"/><text class="mid b" x="250" y="54">TS 起草实验</text><text class="mid small" x="250" y="72">作用域符号重命名</text></g>
   <path class="edge" d="M90 84 V102 H170 V108" marker-end="url(#arrow)"/>
   <path class="edge" d="M250 84 V102 H170" />
-  <g class="node violet"><rect x="16" y="112" width="308" height="42" rx="6"/><text class="mid b" x="170" y="127">Fusion 锦标赛决策树路由</text><text class="mid small" x="170" y="144">与 GPU 并行构建，不占模型输入长度</text></g>
+  <g class="node violet"><rect x="16" y="112" width="308" height="42" rx="6"/><text class="mid b" x="170" y="127">用决策树选择草稿</text><text class="mid small" x="170" y="144">与 GPU 并行构建，不占模型输入长度</text></g>
 
   <rect class="panel" x="0" y="184" width="340" height="176" rx="12"/>
   <text class="caps" x="16" y="208">2 · GPU 神经起草与宽度门控</text>
@@ -1018,16 +1059,18 @@ $$
 
   <rect class="panel" x="0" y="374" width="340" height="180" rx="12"/>
   <text class="caps" x="16" y="398">3 · METAL 冻结目标模型验证</text>
-  <g class="node teal"><rect x="16" y="412" width="308" height="48" rx="6"/><text class="mid b" x="170" y="429">Qwen4-35B-A3B · Chain32 验证器</text><text class="mid small" x="170" y="447">GdnTape 递归状态回滚 · 5.27 KiB 精简 MoE 暂存</text></g>
+  <g class="node teal"><rect x="16" y="412" width="308" height="48" rx="6"/><text class="mid b" x="170" y="429">Qwen4-35B-A3B · 批量验证</text><text class="mid small" x="170" y="447">GdnTape 递归状态回滚 · 5.27 KiB 精简 MoE 暂存</text></g>
   <path class="edge" d="M170 460 V476" marker-end="url(#arrow)"/>
   <g class="node clay"><rect x="16" y="480" width="308" height="36" rx="18"/><text class="mid b" x="170" y="498">无损提交 L = 1 + A 个 token，回写状态与归档</text></g>
   <text class="mid small mute" x="170" y="536">目标权重与输出分布全程保持不变</text>
 </svg>
 ```
 
-### 还是那 793 个 token
+### 同一条编辑请求，改之前和改之后
 
-我给每一步加了计时，回放前面那条 `rollout.py` 编辑请求。原版 Splash 平均每步 23.68 毫秒，改完以后 31.25 毫秒。
+我从 Pi 的记录里取出一条编辑请求。任务是把 Python 测试里准备环境的代码抽成一个函数。固定输入，让原版 Splash 和 EnvDraft 各自生成一遍修改前后的代码。两边写出的 793 个 token 完全一样。
+
+我给每一步加了计时。Qwen 每验证一次草稿，原版 Splash 平均花 23.68 毫秒，改完以后 31.25 毫秒。
 
 折腾了半天，我把 Qwen 每跑一次的时间优化得更长了。
 
@@ -1077,7 +1120,7 @@ $$
 
 去掉计时用的探针，我又换着顺序跑了四次。两边输出逐字节相同，原来要 **3.68 秒，现在要 2.10 秒**，从 215.23 到 378.17 tok/s。
 
-下面的回放停在 2.10 秒。可以把命中率往下拖一点，看看什么时候一次验 32 行反倒吃亏。
+下面的动画把三种跑法放在一起，进度条按平均速度推进。停在 2.10 秒时，EnvDraft 刚好写完。下面的滑块可以调草稿每个位置猜对的概率，看看猜得没那么准时，一次验 32 行还划不划算。
 
 ```widget src="../widgets/envdraft/verify.js" title="同一条编辑请求，2.10 秒时各写了多少？" note="动画按平均速度播放。Splash 和 EnvDraft 的速度取自 v1.0.0 正反两轮回放，步数取自带计时探针的回放。单行解码按 Terminal-Bench 实测的 84.91 tok/s 估算。下方曲线代入 M3 Max 在 8、16、32 行下的实测单步耗时。"
 ../images/envdraft/w-verify.png | 静态图：单行自回归（85 tok/s）、原版 Splash（215 tok/s，149 步）与 EnvDraft（378 tok/s，68 步）在 2.10 秒时刻的完成度对比，以及 8/16/32 行验证吞吐随命中率变化的曲线
@@ -1086,17 +1129,17 @@ $$
 
 ### 让 Pi 自己跑
 
-回放的时候，我知道它接下来要改哪个文件。平时用 Pi，我给它一句话，剩下的读文件、敲命令、看报错都由它自己来。
+固定一条请求，测到的是生成这段回复的速度。要看 Pi 自己能不能把事情做完，还得让它从读文件开始，自己决定改哪里、跑什么命令，遇到报错再怎么改。
 
 我从自己维护的仓库里挑了三处已经做过的改动，把代码退回去，让原版 Pi 1.11.0 再做一次。
 
-- `extract` 要求抽出准备测试环境的函数。前面回放的编辑请求就来自这道题。
+- `extract` 要把两处测试共用的环境准备代码抽成一个函数。
 - `exit` 要让基准测试失败时返回非零退出码，同时把失败记录留在 CSV 里。
-- `single` 要让脚本能单独跑一个指定配置，又不能影响原来的多配置对比。
+- `single` 要改一个跑基准测试的命令行工具。原来一次比较多个配置，现在还得能单独跑一个。比如 `--modes swe` 只跑一种，`--modes stock swe fusion` 一次跑三种。
 
 每道题放在单核、2 GB 内存的 Linux 容器里，给 65 秒。Pi 退出以后再跑它看不到的测试。三道题为一轮，每轮重启推理服务，换个出题顺序。
 
-```echarts title="Pi 跑三轮仓库任务的解码速度（tok/s）" note="单行 AR 与原版 Splash 单题来自同机对照；EnvDraft 测的是三道真实维护任务连续三次独立重启的整批净解码吞吐（扣除每条回复由预填充产生的首词，不计工具执行与等待时间）。" height="335"
+```echarts title="Pi 跑三轮仓库任务的解码速度（tok/s）" note="逐个生成 与原版 Splash 单题来自同机对照；EnvDraft 测的是三道真实维护任务连续三次独立重启的整批净解码吞吐（扣除每条回复由预填充产生的首词，不计工具执行与等待时间）。" height="335"
 {
   "tooltip": {"trigger": "axis", "valueFormatter": "{value} tok/s"},
   "grid": {"left": 8, "right": 45, "top": 28, "bottom": 12},
@@ -1109,7 +1152,7 @@ $$
     "type": "category",
     "inverse": true,
     "axisLabel": {"interval": 0, "fontSize": 11},
-    "data": ["单行 AR", "原版 Splash", "第 1 轮", "第 2 轮", "第 3 轮", "三轮合并"]
+    "data": ["逐个生成", "原版 Splash", "第 1 轮", "第 2 轮", "第 3 轮", "三轮合并"]
   },
   "series": [
     {
@@ -1149,13 +1192,13 @@ single（单配置运行模式） | 28338 | 9.79 | 389.00 | 0 / 3 通过
 
 ### 写得最快的那道题
 
-`single` 接近 390 tok/s，三次都没过。
+让命令行工具支持单独跑一个配置的那道题（`single`），解码速度接近 390 tok/s，三次都没通过隐藏测试。
 
-我翻了开发期间跑这道题的一份记录。第 18 轮，Qwen 写了个 42 行的 Python 脚本测试自己的改动。第 19 轮，又写了一遍。
+我翻了一份开发期间的记录。为了确认新旧两种用法都能跑，Qwen 连着写了两份 42 行的 Python 测试脚本。第 18 轮测一个配置，第 19 轮测三个。
 
 两份做个 diff，只有第 38 和第 40 行不一样。
 
-还记得前面一次能写 32 个 token，连着写了 13 次的那段吗？就是在抄这两份脚本的前 37 行。那一小段跑到了 641.5 tok/s。
+第二次写到第 38 行才需要换参数。在这之前，Qwen 连续 13 次验证，每次都写满 32 个 token。光抄前 37 行的那一小段，速度到了 641.5 tok/s。
 
 ```trace title="两份测试脚本的第 27 行" note="取自开发期间的 single 任务第 18–19 轮，节选第 27、38–40 行和判分报错。"
 cmd | python3 - <<'EOF'
@@ -1180,17 +1223,17 @@ error | KeyError: 'first_token_ms'
 note | 隐藏测试集里有一条记录不含该可选字段，模型主代码直接用字典下标读取导致崩溃
 ```
 
-出问题的是第 27 行。两次造测试数据，它都填了 `"first_token_ms": 20.0`。隐藏测试里有一条记录没有这个字段，程序就报了 `KeyError`。
+这两份脚本都会造一条假的计时记录。第 27 行的 `"first_token_ms": 20.0` 表示等了 20 毫秒才收到第一个 token。这个字段可以没有，两份脚本却都填了。隐藏测试给了一条缺少这个字段的记录，程序直接按键名去取值，就报了 `KeyError`。
 
 我花了这么多工夫让它能把前面的代码一字不差地抄回来，它确实做到了。
 
 ## 附录：几个 Metal 内核的改动
 
-前面说到一次验 8 行，平均会用到 28.23 个不同的路由专家。这里补一下怎么算权重复用，以及我对这条常走的路径做的几处改动。
+一次验 8 行，每行都会选 8 个路由专家。假如这 8 行全选了同一批专家，就只用读 8 份路由专家的权重。要是完全没有重合，就得读 64 份。下面算算实际能省下多少读取。
 
 ### 一份权重用了几次
 
-忽略激活和量化系数，4-bit 稠密层一次算 $m$ 行，算术强度是：
+算术强度衡量从内存里每读一个字节能做几次浮点运算。设一层的输入和输出维度分别是 $D_{\mathrm{in}}$ 和 $D_{\mathrm{out}}$，一次算 $m$ 行。每个权重占 4 bit，每次乘加算两次运算。忽略激活和量化系数，稠密层的算术强度是：
 
 $$
 I_{\mathrm{dense}}(m) = \frac{F}{B_W} \approx \frac{2 m D_{\mathrm{in}} D_{\mathrm{out}}}{\frac{1}{2} D_{\mathrm{in}} D_{\mathrm{out}}} = 4m \;\mathrm{FLOP/Byte}
@@ -1242,9 +1285,9 @@ $$
 
 **先提交行数多的专家。** 只分到一两行的计算块占了 70.6%。我用 GPU 已经算好的前缀和，把共享专家和分到 3 到 8 行的专家排在前面。52 对输出相同的请求里，48 对变快，合起来快了 1.82%。
 
-**直接把量化系数读进寄存器。** `AF4G64` 每 64 个输入通道共用一组系数，相邻两次 32 项乘积用的是同一组。省掉线程组暂存和两次同步后，稠密层每组的静态内存从 2,064 字节降到 16 字节。42 对 Pi 请求测到的提升在 1.14% 到 2.63% 之间。
+**直接把量化系数读进寄存器。** 把 4-bit 权重还原成计算用的数值，要用到缩放和偏移系数。我用的量化格式 `AF4G64` 每 64 个输入通道共用一组系数，相邻两次 32 项乘积用的是同一组。省掉线程组暂存和两次同步后，稠密层每组的静态内存从 2,064 字节降到 16 字节。42 对 Pi 请求测到的提升在 1.14% 到 2.63% 之间。
 
-**下投影少留一点空间。** 原来每个 SIMD 组留两块 $32\times32$ 的权重。我改成一块 $32\times32$ 权重和一块 $8\times32$ 输入。编译后每个线程组从 8,464 字节降到 5,392 字节，16 组测试的 4,718,592 个输出值逐字节一致。
+**下投影少留一点空间。** 专家算完中间结果，还要乘一块矩阵，把输出变回模型用的维度。这一步叫下投影。GPU 上一起执行同一条指令的线程组成一个 SIMD 组，原来每组留两块 $32\times32$ 的权重。我改成一块 $32\times32$ 权重和一块 $8\times32$ 输入。编译后每个线程组从 8,464 字节降到 5,392 字节，16 组测试的 4,718,592 个输出值逐字节一致。
 
 最后这处单独跑固定 8 行的测试，快慢还在噪声里。合入前后，完整的三轮 Pi 任务从 326.72 到了 352.04 tok/s。Pi 每次走的路径会变，我没法把这段差额全算在这一个内核上。
 

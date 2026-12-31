@@ -22,9 +22,11 @@ Here’s what I tried.
 
 ## 1. Speculative decoding
 
-I used the 4-bit version of [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit). Left to generate one token at a time, it manages about 85 tok/s on my 128 GB M3 Max. [Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a)[@splash] already gets past 200 on some edits with speculative decoding[@leviathan][@chen].
+I ran the 4-bit version of [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit) on my 128 GB M3 Max using [Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a)[@splash], an inference engine for the Mac. Qwen generates about 85 tokens a second on its own. With speculative decoding[@leviathan][@chen] enabled in Splash, some edits run at over 200 tok/s.
 
-Say I guess the next three tokens are `a b c`. I send those three to Qwen along with the last token it wrote. That's four rows of input, enough to ask four questions in one pass.
+Suppose Qwen writes `return` and I guess it will continue with `a + b`. I can get a small model to make that guess or take a passage from a file. Either way, that guess is the draft.
+
+To see what happens when a guess is wrong, call the three proposed tokens `a b c`. I send them to Qwen along with the last token it wrote. Each token gets one row in the input matrix, and each row predicts the token that follows it.
 
 ```sketch title="Why a wrong third guess still gives three tokens" note="Blue cells show the prefix visible to each row under the causal mask; green tokens match and survive; the brick-red token replaces the first miss; the final row saw the wrong token c and is discarded."
 <svg viewBox="0 0 704 252">
@@ -131,34 +133,46 @@ $$
 
 ## 2. Reusing code the model has already read
 
-People have used this trick for grammatical error correction[@gec]. Splash's Prompt Lookup[@lookup] takes the last few tokens of the output, finds the same sequence earlier in the prompt and proposes whatever followed it.
+A coding agent often has to copy code it just read.
 
-Take a replay of a [Pi](https://pi.dev/) request to edit `rollout.py`. The `edit` tool uses `oldText` to find the code to replace, so the model has to copy the passage it just read.
-
-Of the 793 tokens in the reply, 341 went into `oldText`. Yet the longest continuous match I could find in the input was just 18 tokens.
-
-The difference is easier to see side by side. When Pi reads the file, Qwen sees Python like this.
-
-```python
-# Raw file content inside the read tool output: literal newline and quotes
-def run():
-    return "test"
-```
-
-When it writes the file back, the same lines have to fit inside a JSON string.
+Take the `edit` tool in [Pi](https://pi.dev/). Suppose I want to add type annotations to a Python function. The model would generate arguments like these.
 
 ```json
-// Tool call argument inside edit JSON: escaped \n and \"
-"def run():\n    return \"test\""
+{
+  "path": "example.py",
+  "oldText": "def add(a, b):\n    return a + b",
+  "newText": "def add(a: int, b: int) -> int:\n    return a + b"
+}
 ```
 
-A newline becomes a backslash and an `n`. Quotes pick up backslashes too. Even the token IDs for the indentation can change because the tokenizer groups those spaces with the newline.
+Pi opens the file at `path`, finds `oldText` and replaces it with `newText`.
 
-So I escaped the input too.
+The old text has to match the original file exactly. By the time the model calls `edit`, it has usually called `read` and seen the code. Even the `return a + b` in `newText` is there to copy.
+
+People have used this idea for grammatical error correction[@gec]. Splash's Prompt Lookup[@lookup] searches earlier text for the last few tokens of output and proposes whatever followed the match.
+
+There's a catch. When the model reads the file, it sees this.
+
+```python
+def add(a, b):
+    return a + b
+```
+
+Inside `oldText`, the same code becomes a JSON string.
+
+```json
+"def add(a, b):\n    return a + b"
+```
+
+A newline becomes a backslash and an `n`. Quotes in the code pick up backslashes too. The tokenizer can group a newline with the indentation, so several token IDs can change at once.
+
+I picked an actual edit request to see how much this mattered. The task was to pull test setup code into a Python function. Of the 793 tokens in the reply, 341 went into `oldText`. The longest contiguous match in the input was just 18 tokens.
+
+What if I escaped the file as JSON before tokenizing it for lookup?
 
 While the GPU reads the prompt, the CPU splits recently read files at function and class boundaries. It picks two likely edits using filenames, identifiers and recent errors, fills in the path and `oldText`, serializes the result as JSON and tokenizes it. I keep those tokens in a separate index. Nothing gets added to the prompt.
 
-```sketch title="Escaping the source makes all 341 tokens match" note="Top bar scales to Qwen4's exact token counts on the rollout.py edit; bottom bars show measured longest contiguous match of oldText against raw prompt tokens versus the CPU JSON-escaped candidate bank."
+```sketch title="Escaping the source makes all 341 tokens match" note="Top bar scales to Qwen4's exact token counts in the test setup refactor; bottom bars show measured longest contiguous match of oldText against raw prompt tokens versus the CPU JSON-escaped candidate bank."
 <svg viewBox="0 0 704 250">
   <rect class="panel" x="0" y="0" width="704" height="250" rx="12"/>
   <text class="caps" x="24" y="26">ANATOMY OF ONE EDIT CALL · 793 TOKENS</text>
@@ -173,11 +187,11 @@ While the GPU reads the prompt, the CPU splits recently read files at function a
 
   <text class="small b ink" x="24" y="130">Raw prompt lookup: searching unescaped source tokens for JSON oldText</text>
   <text class="end mono b accent" x="680" y="130">18 / 341 tok (5.3%)</text>
-  <text class="mono small mute" x="24" y="150">Raw file: def run():  ↵      return "test"   ≠   JSON arg: def run():\n    return \"test\"</text>
+  <text class="mono small mute" x="24" y="150">Source: line break ↵ before return    JSON: def add(a, b):\n    return a + b</text>
   <rect x="24" y="162" width="656" height="14" rx="3" fill="var(--line)"/>
   <rect x="24" y="162" width="34.6" height="14" rx="3" fill="var(--clay)"/>
 
-  <text class="small b ink" x="24" y="198">EnvDraft: CPU AST slicing + JSON escaping &amp; tokenization (zero prompt tokens)</text>
+  <text class="small b ink" x="24" y="198">CPU: escape code as JSON before tokenizing it for lookup</text>
   <text class="end mono b" x="680" y="198" fill="var(--teal-ink)">341 / 341 tok (100%)</text>
   <rect x="24" y="212" width="656" height="14" rx="3" fill="var(--teal)"/>
 </svg>
@@ -194,23 +208,25 @@ While the GPU reads the prompt, the CPU splits recently read files at function a
 
   <text class="small b ink" x="18" y="140">Raw prompt lookup</text>
   <text class="end mono b accent" x="322" y="140">18 / 341</text>
-  <text class="mono small mute" x="18" y="160">↵ and "test" ≠ \n and \"test\"</text>
+  <text class="mono small mute" x="18" y="160">Line break ↵ becomes \n in JSON</text>
   <rect x="18" y="172" width="304" height="13" rx="3" fill="var(--line)"/>
   <rect x="18" y="172" width="16.1" height="13" rx="3" fill="var(--clay)"/>
 
-  <text class="small b ink" x="18" y="212">CPU pre-escaped AST slice</text>
+  <text class="small b ink" x="18" y="212">CPU: escape as JSON first</text>
   <text class="end mono b" x="322" y="212" fill="var(--teal-ink)">341 / 341</text>
   <text class="small mute" x="18" y="232">384 contiguous tokens incl. tool header</text>
   <rect x="18" y="246" width="304" height="13" rx="3" fill="var(--teal)"/>
 </svg>
 ```
 
-On `rollout.py`, including the tool name and path, I had 384 tokens ready. Qwen agreed with every one.
+In the function extraction, the tool name and path took 37 tokens, the original code took 341, and another six took me up to the opening quote of `newText`. Qwen accepted all 384.
 
-I went through 110 replies across six tasks and counted the positions where I could copy at least eight consecutive tokens. For `edit`, coverage went from 42.8% to 72.1%. There was less to gain on Bash scripts. A previous command often appeared in the conversation in exactly the right format already.
+I went through 110 replies across six tasks. At each position I tried to copy at least eight consecutive tokens. For `edit`, plain lookup managed that at 42.8% of positions. Adding the CPU drafts brought it to 72.1%.
 
-```data title="Which replies can reuse earlier text?" bars="Native Lookup,Environment Pool" mark="Edit file patch" note="Scored at every committed anchor using only previously visible messages. Edit turns gain nearly 30 percentage points once serialized patch views enter the bank."
-Agent Turn Type | Replies | Scored Tokens | Native Lookup | Environment Pool
+Some commands pass a whole script to Bash between `<<'EOF'` and `EOF`. The table calls these Bash heredocs. Earlier commands are often already in the right format, so escaping buys little there.
+
+```data title="Which replies can reuse earlier text?" bars="Native Lookup,With CPU drafts" mark="Edit file patch" note="Scored at every committed anchor using only previously visible messages. Edit turns gain nearly 30 percentage points once serialized patch views enter the bank."
+Agent Turn Type | Replies | Scored Tokens | Native Lookup | With CPU drafts
 Bash heredoc script | 28 | 15426 | 55.5% | 55.6%
 Edit file patch | 4 | 2764 | 42.8% | 72.1%
 Write full file | 11 | 8138 | 33.6% | 33.8%
@@ -222,11 +238,12 @@ Plain text reply | 5 | 1288 | 8.3% | 8.3%
 
 ### A little help from TypeScript
 
-Renaming a method feels a lot like copying too. If I rename `Writer.put` to `saveRecord`, only the first of these calls should change.
+Suppose `writer` is a `Writer` and `alarm` belongs to an unrelated class. Both classes have a method named `put`. Which calls should change if I rename `Writer.put` to `saveRecord`?
 
-```ts
-writer.put(x)
-alarm.put(x)
+```diff
+- writer.put(x)
++ writer.saveRecord(x)
+  alarm.put(x)
 ```
 
 My editor already knows how to do this. In a separate experiment I kept a [TypeScript language service](https://github.com/mizorewww/envdraft/blob/9cc6c986230a1c4f6a843f8c6753bd6db8e8ca76/router/rename.cjs) running in the background. It built an in-memory project from the files Pi had seen in the session and prepared the updated callers as a draft.
@@ -268,7 +285,7 @@ My editor already knows how to do this. In a separate experiment I kept a [TypeS
 </svg>
 ```
 
-One useful control was to switch off Splash's lookup altogether. Throughput went from 358 to 393 tok/s with just the small neural drafter, DFlash2. Whenever Qwen got close to the method name, lookup kept offering it the very `put` it was trying to replace.
+Splash also has a small model called DFlash2 that guesses the next few tokens. Turning lookup off and using DFlash2 alone took throughput from 358 to 393 tok/s. The trouble starts after `writer.`. Lookup finds `writer.put` in the old file just as Qwen is about to write `writer.saveRecord`.
 
 The TypeScript drafts got to 401 tok/s. They took a median of 4.09 milliseconds to prepare and were ready before decoding began in all 60 runs.
 
@@ -288,7 +305,7 @@ The TypeScript drafts got to 401 tok/s. They took a median of 4.09 milliseconds 
   "yAxis": {
     "type": "category",
     "inverse": true,
-    "data": ["Native Lookup", "Text Replace", "Frozen Router", "Neural Only", "TS Compiler"]
+    "data": ["Native Lookup", "Text Replace", "Fixed Router", "Neural Only", "TS Compiler"]
   },
   "series": [
     {
@@ -306,7 +323,7 @@ The TypeScript drafts got to 401 tok/s. They took a median of 4.09 milliseconds 
 }
 ```
 
-Even if the compiler gets the entire file right, Qwen might want to explain the change first. Or it might just run `sed`.
+The compiler can tell which calls need changing. It can't tell whether Qwen wants to explain the change first or run `sed`. Even the format of the next few tokens could be JSON or a shell command.
 
 I trained a regression tree on 5,358 steps to choose a draft at each pass. It looks at how much text already matches, how much is left to copy, whether the sources agree and how well each has done lately. Unless it expects extra matches, I leave Splash to its own devices.
 
@@ -314,7 +331,7 @@ I trained a regression tree on 5,358 steps to choose a draft at each pass. It lo
 
 While I was working on long copies, [PR #1186](https://github.com/incoai/splash/pull/1186) turned up in Splash. Once the model settled into copying, the patch planned further ahead, from 32 tokens to 64, 128 and eventually 256. That saved calls to the little model along the way.
 
-I built that branch and ran seven cases three times with the feature on and off. Qwen accepted 5,051 of its 5,129 proposals. That's 98.48%.
+I built that branch and picked seven cases, ranging from copying a file and editing a few lines to writing a function from scratch. With identical inputs and outputs, I ran three rounds each with long-copy planning on and off. When enabled it proposed 5,129 tokens. Qwen accepted 5,051, or 98.48%.
 
 Then I counted how many times Qwen ran.
 
@@ -329,7 +346,9 @@ Further down in Splash I found this constant.
 SPLASH_TARGET_VERIFY_ROWS = 16u
 ```
 
-On easy copies the old lookup could often fill all 15 candidate slots already. Add the known token at the start and that's 16 rows. Even if I had 256 tokens ready, the GPU still needed 16 passes.
+Those 16 rows are rows of Qwen's input matrix, regardless of how many lines of source code there are. The first holds the last confirmed token, leaving 15 for guesses. If all 15 match, Qwen supplies token 16 too.
+
+On easy copies the original lookup often filled all 15 slots already. Even with 256 tokens ready, the GPU still needed 16 passes.
 
 ### Changing 16 to 32
 
@@ -337,7 +356,7 @@ One row took 11.8 milliseconds on my M3 Max. Sixteen took 24.9. About 13 extra m
 
 In a dense layer, once I've paid to read the weights from memory, I can use them on several rows. Each 4-bit weight costs half a byte and each multiply-add counts as two operations. With $m$ rows I get $4m$ operations per byte.
 
-Qwen4 complicates things a bit. It's a mixture of experts. Each row uses one shared expert and picks eight more out of 256. Two rows can reuse those weights only where their choices overlap.
+Qwen4 uses a mixture of experts (MoE). Each expert is a small network with its own weights. Every token goes through a shared expert and eight more chosen from 256 routed experts. Wherever two tokens pick the same expert, they can share a read of its weights.
 
 ```sketch title="How much can different rows share?" note="Purple blocks denote weight tiles fetched from unified memory. Dense layers share one weight read across all rows; MoE reuse depends on the deduplicated count of active routed experts U(m)."
 <svg viewBox="0 0 704 214">
@@ -399,15 +418,17 @@ Qwen4 complicates things a bit. It's a mixture of experts. Each row uses one sha
 
 I logged expert assignments across 8,720 eight-row passes. The 64 picks per layer averaged 28.23 distinct routed experts. I wouldn't get the eightfold reuse of a dense layer, but there was enough overlap to try going wider.
 
-Changing `Rows` to 32 in the Metal kernel didn't even compile. The existing layout wanted over 52 KiB of threadgroup memory. I had 32 KiB.
+I tried setting `Rows` to 32 in the Metal kernel, the GPU program that checks the draft. It wouldn't compile. Each group of GPU threads gets a small pool of fast shared memory. The M3 Max allows 32 KiB per group and the existing layout asked for over 52 KiB.
 
 Much of that space went to handling wrong guesses.
 
 ### What if row 18 is wrong?
 
-Suppose I finish 32 rows and get to keep 17. With an ordinary attention layer I can move the KV cache write pointer back and overwrite the last 15 rows next time.
+Suppose I finish 32 rows and can keep only 17. An ordinary attention layer stores a pair of vectors per position. Later the model matches against the key and reads information from the value. The collection of those pairs is the KV cache.
 
-Three quarters of Qwen4's layers use Gated DeltaNet. Each row updates the state left by the previous row. I have $S_{32}$ in hand and I need $S_{17}$.
+To discard everything from row 18 onward, I can move the write pointer back and overwrite those rows next time.
+
+Three quarters of Qwen4's layers use Gated DeltaNet (GDN). Each row changes the same state. If $f_{18}$ is the update for row 18, then $S_{18}=f_{18}(S_{17})$. After 32 rows, I have $S_{32}$ in hand and need $S_{17}$ to continue.
 
 $$
 S_{17} = (f_{17} \circ f_{16} \circ \cdots \circ f_1)(S_0)
@@ -438,7 +459,7 @@ I reused the space for the queries once I was done with them and split history s
   <text class="caps" x="24" y="156">APPLE SILICON 32 KIB THREADGROUP SRAM · THREE KERNEL COMPACTIONS</text>
 
   <g class="node clay"><rect x="24" y="170" width="208" height="58" rx="6"/><text class="mid b" x="128" y="188">Naive 32-row GDN double</text><text class="mid small" x="128" y="208">&gt; 52 KiB (exceeds 32 KiB limit)</text></g>
-  <g class="node teal"><rect x="248" y="170" width="208" height="58" rx="6"/><text class="mid b" x="352" y="188">Chain32 Tape + Query Alias</text><text class="mid small" x="352" y="208">Drops pending block · splits indexer</text></g>
+  <g class="node teal"><rect x="248" y="170" width="208" height="58" rx="6"/><text class="mid b" x="352" y="188">Replay and reuse buffers</text><text class="mid small" x="352" y="208">Drops pending block · splits indexer</text></g>
   <g class="node blue"><rect x="472" y="170" width="208" height="58" rx="6"/><text class="mid b" x="576" y="188">Lean Chained MoE</text><text class="mid small" x="576" y="208">8,464 → 5,392 B (-36.3% SRAM)</text></g>
 </svg>
 <svg viewBox="0 0 340 346">
@@ -458,12 +479,12 @@ I reused the space for the queries once I was done with them and split history s
   <line x1="18" y1="146" x2="322" y2="146" stroke="var(--line)" stroke-dasharray="3 3"/>
   <text class="caps" x="18" y="168">THREADGROUP SRAM COMPACTION</text>
   <g class="node clay"><rect x="18" y="180" width="304" height="44" rx="5"/><text class="mid b" x="170" y="196">Naive 32-row GDN: &gt; 52 KiB</text><text class="mid small" x="170" y="213">Exceeds Apple Silicon 32 KiB ceiling</text></g>
-  <g class="node teal"><rect x="18" y="232" width="304" height="44" rx="5"/><text class="mid b" x="170" y="248">Chain32 tape replay + buffer reuse</text><text class="mid small" x="170" y="265">Verified across all 1–32 truncation lengths</text></g>
+  <g class="node teal"><rect x="18" y="232" width="304" height="44" rx="5"/><text class="mid b" x="170" y="248">Replay updates and reuse the query buffer</text><text class="mid small" x="170" y="265">Verified across all 1–32 truncation lengths</text></g>
   <g class="node blue"><rect x="18" y="284" width="304" height="44" rx="5"/><text class="mid b" x="170" y="300">MoE stage: 8,464 → 5,392 B (-36.3%)</text><text class="mid small" x="170" y="317">Bit-exact across 4,718,592 output values</text></g>
 </svg>
 ```
 
-I checked that I could resume at all 32 stopping points. Then I took the copier from that upstream PR and fed both implementations the same 31 candidates. All I varied was how many rows went to the GPU at once.
+I tested resuming at all 32 stopping points. Then I used the long-copy planner from Splash [PR #1186](https://github.com/incoai/splash/pull/1186) to prepare 31 guesses. With the known token at the start, that's 32 rows. I fed the same input to two 16-row passes and to a single 32-row pass.
 
 ```data title="Checking the same 31 guesses in different batch sizes" bars="Mean Wall Time (ms)" mark="1 × 32 rows" note="57 distinct anchors × 4 rotated restarts = 228 aligned pairs; all 28 full completions match token-for-token across arms. 1 × 32 beat 2 × 16 on all 228 pairs."
 Calls × Physical Rows | Mean Wall Time (ms) | Mean GPU Time (ms) | Suite Throughput (tok/s)
@@ -502,7 +523,14 @@ $$
 
 So I need about a six-in-ten chance of using the second half. In practice I play it safe. I use 32 rows after a full copy step, with at least 64 matching tokens behind me and 31 candidates ahead that contain no stop token.
 
-Skip to step 18 in the replay. After 13 straight passes of 32 tokens each, Qwen reaches the actual edit and writes just two.
+In this replay the model wrote two Python test scripts in a row. The first tested one configuration. The second compared three. The first change was on line 38, in the arguments passed to the command-line tool.
+
+```diff
+- '--modes', 'swe'
++ '--modes', 'stock', 'swe', 'fusion'
+```
+
+Each bar is one verification pass. While copying the first 37 lines into the second script, Qwen wrote 32 tokens on each of 13 consecutive passes. Click bar 18 to see where it reached the changed arguments and kept just two tokens.
 
 ```widget src="../../widgets/envdraft/burst.js" title="Step 18 produced just two tokens" note="Backed by real M3 Max measurements (turn19.csv and width.csv). Switch tabs at the top to play the 24-step trace or test injected mismatch positions."
 ../../images/envdraft/w-burst-en.png | Static image: Verified rows vs. committed tokens across 24 steps of a 518-token reply, highlighting 13 consecutive 32-row hits (416 tokens at 641.5 tok/s) and Step 18's 2-token diff boundary
@@ -511,15 +539,15 @@ Skip to step 18 in the replay. After 13 straight passes of 32 tokens each, Qwen 
 
 ## 4. What about the rest of the code?
 
-Remember those 384 tokens Qwen agreed with on `rollout.py`? Here are the last few characters.
+Pi's `edit` tool asks for the original code in `oldText` and its replacement in `newText`. When extracting a helper for test setup, the CPU could prepare the path and escaped source all the way up to this point.
 
 ```text
 ", "newText": "
 ```
 
-That's the old code taken care of.
+Beyond that last quote, the file can't tell me what to call the new function, which arguments to pass or how to update the caller.
 
-The name of the new function, its arguments and the calls to it are up to DFlash2 to guess. It makes seven guesses at once. How would I tell a good set of guesses from a bad one?
+Splash asks a small model called DFlash2 to guess seven tokens at once. Qwen checks them from the start and stops accepting guesses at the first mismatch. Which of these drafts would you pick?
 
 ```sketch title="Six correct guesses each. How many can we keep?" note="Green slots survive along the unbroken prefix; brick-red marks the first mismatch corrected by the target model; gray matches after the miss are discarded."
 <svg viewBox="0 0 704 198">
@@ -582,25 +610,25 @@ $$
 
 $A_a$ and $B_b$ are the two token embeddings. The gate $g(h_i)$ lets the context influence the pairing. Once the previous position picks `raise`, I can look up the corresponding score for `ValueError`.
 
-I wanted to change how I scored the draft during training. Let $p_i$ be the chance of getting position $i$ right given that every earlier guess was right. To keep at least $j$ guesses, I need all $j$ to match.
+I wanted to change how training scores a draft. If the second guess is wrong, the streak length $A$ is one. Let $p_i$ be the probability of getting guess $i$ right given that all earlier guesses were right. The chance of keeping the first three is $p_1p_2p_3$. In general,
 
 $$
 P(A \ge j) = \prod_{i=1}^{j} p_i
 $$
 
-Call the length of that streak $A$. Add the probabilities of getting at least one, at least two and so on up to seven to get its mean. Qwen contributes one more token per pass.
+A streak of three counts once toward each of “at least one,” “at least two” and “at least three.” Summing those probabilities gives the mean streak length. With $k$ guesses and one extra token from Qwen, the expected output length $L$ per pass is
 
 $$
 \mathbb{E}[L] = 1 + \sum_{j=1}^{k} \prod_{i=1}^{j} p_i
 $$
 
-Here $k=7$. To train on this expression I first measure how far the correct token $y_i$ is ahead of its strongest rival, taking the correct previous token as given.
+Here $k=7$. During training I know the correct token $y_i$. If the right answer `raise` scores 5 and its strongest rival `return` scores 3, the margin $m_i$ is 2. I evaluate each $S_i$ with the correct previous token.
 
 $$
 m_i = S_i(y_i) - \max_{v \ne y_i} S_i(v)
 $$
 
-I need a differentiable proxy for winning, so I use $s_i=\sigma(m_i/\tau)$ with $\tau=0.75$. Dropping the constant 1 gives my reward.
+A positive margin wins. A negative one loses. To get a differentiable score, I use $s_i=\sigma(m_i/\tau)$ with the sigmoid function $\sigma$ and temperature $\tau=0.75$. A tie scores 0.5 and a big lead scores close to 1. I substitute these scores for $p_i$ and drop the constant 1 to get the training reward.
 
 $$
 \boxed{R_{\mathrm{prefix}} = \sum_{j=1}^{7} \prod_{i=1}^{j} s_i}
@@ -693,7 +721,9 @@ $$
 
 ### The starting points missing from my logs
 
-If the old drafter starts at position 0 and gets four right, its next call starts at position 5. Those two calls are all my log has.
+I turned Pi's logs into training examples. Each time the system called the drafter, I took its input and asked it to predict what came next.
+
+Suppose it starts at position 0, gets four right and Qwen supplies one more. The next call starts at position 5. The log gives me examples starting at 0 and 5.
 
 What if the new drafter gets one more right? It'll have to start at position 6, which it never saw as a starting point in training.
 
@@ -744,9 +774,9 @@ What if the new drafter gets one more right? It'll have to start at position 6, 
 </svg>
 ```
 
-I went back through Pi's replies and rebuilt the input at every position from the KV entries already committed before it. That turned 9,833 starting points into 43,097.
+I went back through Pi's replies. To start at position 6, for example, I reconstructed the drafter's key and value cache from the confirmed text up to that point. The continuation served only as the answer. Doing this at every position turned 9,833 starting points into 43,097.
 
-I trained rank-64 LoRA adapters on the five draft layers on an RTX A6000. Including convolution coefficients and RMSNorm gains, that came to 12.23 million trainable parameters. I merged the changes into the draft weights before running on the Mac. Qwen itself stayed untouched.
+On an RTX A6000 I used LoRA to learn a low-rank update to the five draft layers, with rank set to 64. Including convolution coefficients and RMSNorm gains, that came to 12.23 million trainable parameters. I merged the updates into the drafter before running it on the Mac. Qwen stayed untouched.
 
 To isolate the fine-tuning I disabled all lookup and fixed the width at eight rows. I used 26 held-out replies about Python's `string` and `filecmp` modules.
 
@@ -762,9 +792,18 @@ For the same 10,548 tokens, Qwen ran 290 fewer times.
 
 ## 5. Letting the drafter see the code Pi read earlier
 
-Pi reads a function definition on turn two and calls it on turn fifteen. Qwen still knows the argument order. DFlash2 can only see 2,048 tokens, and a single test run can push the definition out of sight.
+Suppose Pi reads this function definition.
 
-Qwen's sparse attention layers already score the history for me in blocks of four tokens. Why not fetch some high-scoring KV entries and put them back in the draft window?
+```python
+def copy_file(source, destination):
+    ...
+```
+
+A dozen turns later the model writes `copy_file(`. Does the source path or the destination go first? Qwen can still look back at the definition. Its drafter, DFlash2, can only see the latest 2,048 tokens. A single test run can push the definition out of that window.
+
+I wanted to reuse the keys and values the drafter cached when it read the definition. With so little room in the window, which passages should I bring back?
+
+Each time Qwen checks a draft, its sparse attention layers already score earlier text in blocks of four tokens. When Qwen writes a function name, a high score for the block containing its definition can help me find it again.
 
 After reserving the current position I had 2,047 slots. I kept the most recent 515 tokens, took the scores from the last accepted position of the previous pass and filled the other 1,532 slots with the best 383 blocks in chronological order.
 
@@ -824,7 +863,7 @@ After reserving the current position I had 2,047 slots. I kept the most recent 5
 </svg>
 ```
 
-I tried both windows at 1,198 starting points from two held-out projects.
+I picked 1,198 positions from two held-out projects. At each position I ran the drafter twice, once with the most recent text and once with the retrieved blocks. For each window I counted how many consecutive guesses Qwen accepted.
 
 The plain recent window gave me 4,892 accepted tokens. After all that work to find the relevant code I got 4,406. Down almost 10%.
 
@@ -834,7 +873,9 @@ Say I'm at token 12,000 and I fetch code from position 1,200. I put it close to 
 
 As far as DFlash2 is concerned, it's still 10,800 positions away. That's well outside the window it saw in training.
 
-RoPE[@rope] rotates each pair of dimensions in a plane. For a pair with angular frequency $\omega$, the query at $m$ and key at $n$ each get their own rotation.
+The key still carries its rotary position embedding (RoPE)[@rope]. Attention matches a vector at the current position, called the query, against a cached key. The rotation of each vector encodes its position, so the match depends on the distance between them.
+
+Take one pair of dimensions at a time. Each pair rotates in a plane with angular frequency $\omega$.
 
 $$
 R_\theta = \begin{bmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{bmatrix}, \qquad \tilde{q}_m = R_{m\omega} q_m, \qquad \tilde{k}_n = R_{n\omega} k_n
@@ -963,17 +1004,17 @@ Would random blocks work too if I rotated them? I tried that. They came in 0.78%
 
 ## 6. How much faster did it get?
 
-I put the changes in [EnvDraft](https://github.com/mizorewww/envdraft). Here's the path a request takes. The CPU prepares passages to copy, DFlash2 guesses the rest and the same Qwen checks both.
+I packaged the Splash changes as [EnvDraft](https://github.com/mizorewww/envdraft). On a code edit the CPU prepares text it can copy from files. A small model called DFlash2 can also propose a continuation. At each step the engine picks a draft and asks Qwen to check its tokens together.
 
 ```sketch title="How EnvDraft handles an edit" note="Orange nodes run asynchronously on CPU during prefill; blue and purple nodes manage the 5-layer GPU neural drafter and RoPE virtual KV window; green nodes run the frozen 4-bit Qwen4-35B-A3B verifier, checking every proposed token before commit."
 <svg viewBox="0 0 704 298">
   <rect class="panel" x="0" y="0" width="224" height="298" rx="12"/>
   <text class="caps" x="18" y="24">CPU · ENVIRONMENT BANK</text>
-  <g class="node orange"><rect x="18" y="40" width="188" height="44" rx="6"/><text class="mid b" x="112" y="55">AST Slicing &amp; JSON Escaping</text><text class="mid small" x="112" y="73">Pre-serialized oldText &amp; shell spans</text></g>
+  <g class="node orange"><rect x="18" y="40" width="188" height="44" rx="6"/><text class="mid b" x="112" y="55">Split and escape code</text><text class="mid small" x="112" y="73">Pre-serialized oldText &amp; shell spans</text></g>
   <g class="node orange"><rect x="18" y="94" width="188" height="44" rx="6"/><text class="mid b" x="112" y="109">TS experiment</text><text class="mid small" x="112" y="127">Scope-aware renames</text></g>
   <g class="node plain"><rect x="18" y="148" width="188" height="38" rx="6"/><text class="mid b" x="112" y="167">Suffix &amp; Cross-Turn Retrieval</text></g>
   <path class="edge" d="M112 186 V206" marker-end="url(#arrow)"/>
-  <g class="node violet"><rect x="18" y="210" width="188" height="66" rx="6"/><text class="mid b" x="112" y="229">Fusion Tournament Router</text><text class="mid small" x="112" y="248">Depth · votes · feedback</text><text class="mid small" x="112" y="264">Zero prompt tokens added</text></g>
+  <g class="node violet"><rect x="18" y="210" width="188" height="66" rx="6"/><text class="mid b" x="112" y="229">Pick a draft with a tree</text><text class="mid small" x="112" y="248">Depth · votes · feedback</text><text class="mid small" x="112" y="264">Zero prompt tokens added</text></g>
 
   <rect class="panel" x="240" y="0" width="224" height="298" rx="12"/>
   <text class="caps" x="258" y="24">GPU · NEURAL &amp; VIRTUAL KV</text>
@@ -986,7 +1027,7 @@ I put the changes in [EnvDraft](https://github.com/mizorewww/envdraft). Here's t
 
   <rect class="panel" x="480" y="0" width="224" height="298" rx="12"/>
   <text class="caps" x="498" y="24">METAL · TARGET VERIFIER</text>
-  <g class="node teal"><rect x="498" y="40" width="188" height="72" rx="6"/><text class="mid b" x="592" y="58">Qwen4-35B-A3B (4-bit)</text><text class="mid small" x="592" y="77">Chain32 Verifier (8 / 16 / 32 rows)</text><text class="mid small" x="592" y="95">Heavy-first MoE · 5.27 KiB</text></g>
+  <g class="node teal"><rect x="498" y="40" width="188" height="72" rx="6"/><text class="mid b" x="592" y="58">Qwen4-35B-A3B (4-bit)</text><text class="mid small" x="592" y="77">Verifier (8 / 16 / 32 rows)</text><text class="mid small" x="592" y="95">Heavy-first MoE · 5.27 KiB</text></g>
   <path class="edge" d="M446 243 H466 V76 H494" marker-end="url(#arrow)"/>
   <path class="edge" d="M592 112 V134" marker-end="url(#arrow)"/>
   <g class="node plain"><rect x="498" y="138" width="188" height="58" rx="6"/><text class="mid b" x="592" y="156">Commit &amp; State Rollback</text><tex class="mid small" x="592" y="178">S_r = (f_r \circ \cdots \circ f_1)(S_0)</tex></g>
@@ -997,11 +1038,11 @@ I put the changes in [EnvDraft](https://github.com/mizorewww/envdraft). Here's t
 <svg viewBox="0 0 340 554">
   <rect class="panel" x="0" y="0" width="340" height="170" rx="12"/>
   <text class="caps" x="16" y="24">1 · CPU ENVIRONMENT BANK</text>
-  <g class="node orange"><rect x="16" y="38" width="148" height="46" rx="6"/><text class="mid b" x="90" y="54">AST / JSON Escape</text><text class="mid small" x="90" y="72">oldText &amp; shell spans</text></g>
+  <g class="node orange"><rect x="16" y="38" width="148" height="46" rx="6"/><text class="mid b" x="90" y="54">Split and escape</text><text class="mid small" x="90" y="72">oldText &amp; shell spans</text></g>
   <g class="node orange"><rect x="176" y="38" width="148" height="46" rx="6"/><text class="mid b" x="250" y="54">TS experiment</text><text class="mid small" x="250" y="72">Scope symbol rename</text></g>
   <path class="edge" d="M90 84 V102 H170 V108" marker-end="url(#arrow)"/>
   <path class="edge" d="M250 84 V102 H170" />
-  <g class="node violet"><rect x="16" y="112" width="308" height="42" rx="6"/><text class="mid b" x="170" y="127">Fusion Tournament Decision Tree</text><text class="mid small" x="170" y="144">Built during prefill · zero prompt overhead</text></g>
+  <g class="node violet"><rect x="16" y="112" width="308" height="42" rx="6"/><text class="mid b" x="170" y="127">Choose a draft with a decision tree</text><text class="mid small" x="170" y="144">Built during prefill · zero prompt overhead</text></g>
 
   <rect class="panel" x="0" y="184" width="340" height="176" rx="12"/>
   <text class="caps" x="16" y="208">2 · GPU DRAFTER &amp; WIDTH GATE</text>
@@ -1012,16 +1053,18 @@ I put the changes in [EnvDraft](https://github.com/mizorewww/envdraft). Here's t
 
   <rect class="panel" x="0" y="374" width="340" height="180" rx="12"/>
   <text class="caps" x="16" y="398">3 · METAL TARGET VERIFIER</text>
-  <g class="node teal"><rect x="16" y="412" width="308" height="48" rx="6"/><text class="mid b" x="170" y="429">Qwen4-35B-A3B · Chain32 Verifier</text><text class="mid small" x="170" y="447">GdnTape state rollback · 5.27 KiB lean MoE stage</text></g>
+  <g class="node teal"><rect x="16" y="412" width="308" height="48" rx="6"/><text class="mid b" x="170" y="429">Qwen4-35B-A3B · Verifier</text><text class="mid small" x="170" y="447">GdnTape state rollback · 5.27 KiB lean MoE stage</text></g>
   <path class="edge" d="M170 460 V476" marker-end="url(#arrow)"/>
   <g class="node clay"><rect x="16" y="480" width="308" height="36" rx="18"/><text class="mid b" x="170" y="498">Commit L = 1 + A exact tokens &amp; update KV</text></g>
   <text class="mid small mute" x="170" y="536">Target weights and output distribution remain untouched</text>
 </svg>
 ```
 
-### Back to those 793 tokens
+### Replaying the same edit in both engines
 
-I timed each step of the Python edit. Stock Splash averaged 23.68 milliseconds per pass. My version took 31.25.
+I took a request from Pi's logs to extract the setup code in a Python test into a helper function. I gave stock Splash and EnvDraft the same input and let each generate the original and replacement text. Both wrote exactly the same 793 tokens.
+
+I timed each draft verification. Stock Splash averaged 23.68 milliseconds per pass. My version took 31.25.
 
 After all that optimization I'd made each call to Qwen take longer.
 
@@ -1071,7 +1114,7 @@ $$
 
 I took the timers out and ran four more times, alternating the order. The two outputs matched byte for byte. The edit went from **3.68 seconds to 2.10 seconds**, or 215.23 to 378.17 tok/s.
 
-The replay below starts paused at 2.10 seconds. Drag the hit rate down to see when 32 rows start costing more than they save.
+The animation compares three ways of running the edit at their average speeds. At 2.10 seconds EnvDraft has just finished. Drag the slider to lower the chance of each guess matching and see when checking 32 rows stops paying off.
 
 ```widget src="../../widgets/envdraft/verify.js" title="How far did each engine get in 2.10 seconds?" note="The animation uses the mean v1.0.0 replay rates for Splash and EnvDraft, step counts from the instrumented replay, and the 84.91 tok/s Terminal-Bench rate for the projected AR lane. The curves use measured 8-, 16-, and 32-row latencies."
 ../../images/envdraft/w-verify-en.png | Static image: Progress comparison at 2.10 s between 1-row autoregressive decoding (85 tok/s), stock Splash (215 tok/s, 149 passes), and EnvDraft (378 tok/s, 68 passes), paired with predicted throughput curves across hit rates for 8, 16, and 32 rows
@@ -1080,17 +1123,17 @@ The replay below starts paused at 2.10 seconds. Drag the hit rate down to see wh
 
 ### Giving Pi the keyboard
 
-In a replay I already know which file Pi will edit. In everyday use I give it a sentence and leave it to read files, run commands and work through the errors.
+A fixed request tells me how fast the model can write one reply. To see whether Pi can finish a task, I let it read the files, choose what to edit, run commands and respond to errors on its own.
 
 I picked three changes I'd made in repositories I maintain, rolled the code back and gave stock Pi 1.11.0 a go at each one.
 
-- `extract` asked Pi to extract a test fixture. The earlier edit replay came from this task.
+- `extract` asked Pi to pull common setup code out of two tests into a helper.
 - `exit` had to return a nonzero exit code on a benchmark failure and still keep the failed row in the CSV.
-- `single` had to run one named configuration without breaking the existing comparison mode.
+- `single` asked Pi to add a single-configuration mode to a benchmark tool while keeping comparisons working. For example, `--modes swe` runs one configuration and `--modes stock swe fusion` runs three.
 
 Each task got 65 seconds in a single-core Linux container with 2 GB of memory. I ran hidden tests after Pi exited. I restarted the server and rotated the order of the three tasks each round.
 
-```echarts title="Decode rates across three rounds of Pi tasks (tok/s)" note="1-row AR and stock Splash edit runs are same-machine baselines; EnvDraft results show pooled net decode tok/s across three consecutive fresh-server bare Pi rounds (subtracting 1 prefill token per assistant turn, excluding tool runtime)." height="335"
+```echarts title="Decode rates across three rounds of Pi tasks (tok/s)" note="One at a time and stock Splash edit runs are same-machine baselines; EnvDraft results show pooled net decode tok/s across three consecutive fresh-server bare Pi rounds (subtracting 1 prefill token per assistant turn, excluding tool runtime)." height="335"
 {
   "tooltip": {"trigger": "axis", "valueFormatter": "{value} tok/s"},
   "grid": {"left": 8, "right": 45, "top": 28, "bottom": 12},
@@ -1103,7 +1146,7 @@ Each task got 65 seconds in a single-core Linux container with 2 GB of memory. I
     "type": "category",
     "inverse": true,
     "axisLabel": {"interval": 0, "fontSize": 11},
-    "data": ["1-row AR", "Stock Splash", "Round 1", "Round 2", "Round 3", "Pooled"]
+    "data": ["One at a time", "Stock Splash", "Round 1", "Round 2", "Round 3", "Pooled"]
   },
   "series": [
     {
@@ -1143,13 +1186,13 @@ single (single-config mode) | 28338 | 9.79 | 389.00 | 0 / 3 pass
 
 ### The fastest task
 
-`single` came in at nearly 390 tok/s. It failed all three times.
+The task that added single-configuration runs to the benchmark tool (`single`) came in at nearly 390 tok/s. It failed the hidden tests all three times.
 
-I pulled up a development run of that task. On turn 18 Qwen wrote a 42-line Python script to test its changes. On turn 19 it wrote it again.
+In a development run Qwen wrote two 42-line Python scripts to test both ways of using the tool. Turn 18 tested one configuration. Turn 19 tested three.
 
 I diffed the scripts. Only lines 38 and 40 changed.
 
-Remember the stretch of 13 passes at 32 tokens each? That was Qwen copying the first 37 lines of this script at 641.5 tok/s.
+The arguments only changed on line 38. While copying the first 37 lines Qwen made 13 consecutive passes of 32 tokens each, hitting 641.5 tok/s over that stretch.
 
 ```trace title="Line 27 in both test scripts" note="Selected lines 27 and 38–40 from turns 18–19 of a development single-config run and the grading error."
 cmd | python3 - <<'EOF'
@@ -1174,17 +1217,17 @@ error | KeyError: 'first_token_ms'
 note | One hidden test record omits first_token_ms; unguarded dict indexing raises KeyError
 ```
 
-The problem was on line 27. Both times it built the test data it supplied `"first_token_ms": 20.0`. One record in the hidden tests lacked that field. The program raised `KeyError`.
+Both scripts made up a timing record. On line 27, `"first_token_ms": 20.0` means the first token arrived after 20 milliseconds. That field is optional, but both scripts supplied it. A hidden test passed a record without it. Looking up the missing key directly raised `KeyError`.
 
 I'd gone to a lot of trouble to get it to copy code exactly as it had appeared earlier. It did.
 
 ## Appendix: A few Metal kernel changes
 
-I mentioned that eight rows hit an average of 28.23 distinct routed experts. Here's how I estimated weight reuse and what I changed on that common eight-row path.
+In an eight-row pass each row picks eight routed experts. If all the rows choose the same experts we only need eight sets of routed weights. If there's no overlap we need 64. Here's how I estimated the savings.
 
 ### How many times can I use one weight?
 
-Ignoring activations and quantization metadata, a 4-bit dense layer processing $m$ rows has arithmetic intensity
+Arithmetic intensity measures floating-point operations per byte read. Let $D_{\mathrm{in}}$ and $D_{\mathrm{out}}$ be the input and output dimensions of a layer processing $m$ rows. Each weight costs four bits and each multiply-add counts as two operations. Ignoring activations and quantization metadata gives the dense layer's arithmetic intensity.
 
 $$
 I_{\mathrm{dense}}(m) = \frac{F}{B_W} \approx \frac{2 m D_{\mathrm{in}} D_{\mathrm{out}}}{\frac{1}{2} D_{\mathrm{in}} D_{\mathrm{out}}} = 4m \;\mathrm{FLOP/Byte}
@@ -1236,9 +1279,9 @@ With $U(8)=28.23$ that's about 9.85 operations per byte. One row gets 4. Eight d
 
 **Schedule the busiest experts first.** Blocks serving one or two rows accounted for 70.6% of the total. I reused the GPU prefix sums to submit the shared expert and the three-to-eight-row experts first. Of 52 pairs with identical output, 48 got faster. Overall throughput improved by 1.82%.
 
-**Read quantization coefficients into registers.** `AF4G64` shares coefficients across 64 input channels. Two consecutive 32-term products use the same set. Dropping the threadgroup buffer and two barriers took static memory per group from 2,064 bytes to 16 in the dense kernel. The gains across 42 paired Pi requests ranged from 1.14% to 2.63%.
+**Read quantization coefficients into registers.** Reconstructing a weight from four bits takes a scale and an offset. The quantization format I used, `AF4G64`, shares coefficients across 64 input channels. Two consecutive 32-term products use the same set. Dropping the threadgroup buffer and two barriers took static memory per group from 2,064 bytes to 16 in the dense kernel. The gains across 42 paired Pi requests ranged from 1.14% to 2.63%.
 
-**Leave less space for the down projection.** I replaced two $32\times32$ weight tiles per SIMD group with one $32\times32$ weight tile and an $8\times32$ input tile. Compiled threadgroup memory fell from 8,464 to 5,392 bytes. All 4,718,592 outputs across 16 tests matched byte for byte.
+**Leave less space for the down projection.** Each expert multiplies its intermediate output by a matrix to return to the model dimension. For this step, GPU threads executing the same instruction work together in SIMD groups. I replaced two $32\times32$ weight tiles per SIMD group with one $32\times32$ weight tile and an $8\times32$ input tile. Compiled threadgroup memory fell from 8,464 to 5,392 bytes. All 4,718,592 outputs across 16 tests matched byte for byte.
 
 On its own that last change was within the noise of the fixed eight-row benchmark. Across three full Pi rounds throughput went from 326.72 to 352.04 tok/s. Pi can take different paths on different runs, so I can't credit that whole difference to one kernel.
 
