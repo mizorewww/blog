@@ -18,15 +18,21 @@ I wanted to see how fast I could get Qwen4 to run on my M3 Max.
 
 After tinkering with speculative decoding in Splash, I got it up to about 350 tok/s on software engineering tasks.
 
-Here’s what I tried.
-
 ## 1. Speculative decoding
 
-I ran the 4-bit version of [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit) on my 128 GB M3 Max using [Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a)[@splash], an inference engine for the Mac. Qwen generates about 85 tokens a second on its own. With speculative decoding[@leviathan][@chen] enabled in Splash, some edits run at over 200 tok/s.
+Suppose Qwen has written `return` and the rest of the Python line will be `a + b`. For this example, count `a`, `+` and `b` as one token each.
 
-Suppose Qwen writes `return` and I guess it will continue with `a + b`. I can get a small model to make that guess or take a passage from a file. Either way, that guess is the draft.
+Normally Qwen runs three times. It writes `a`, reads `return a` to predict `+`, then reads `return a +` to predict `b`.
 
-To see what happens when a guess is wrong, call the three proposed tokens `a b c`. I send them to Qwen along with the last token it wrote. Each token gets one row in the input matrix, and each row predicts the token that follows it.
+What if a small model guesses `a + c` first?
+
+Qwen can check all three positions in one pass. The first two guesses match. At the third position Qwen picks `b`, so we keep `a +` and append `b`. We get the same `a + b` with just one call to Qwen.
+
+That's speculative decoding. Spending a little time on a draft can save several calls to the big model. If the very first guess misses, we get only the token the big model picked and the drafting time goes to waste.
+
+### How can Qwen check three positions at once?
+
+Feed Qwen the confirmed `return` together with the draft `a + c`. Each token occupies one row of the input matrix and each row predicts the next token. In the diagram $x_t$ stands for `return`.
 
 ```sketch title="Why a wrong third guess still gives three tokens" note="Blue cells show the prefix visible to each row under the causal mask; green tokens match and survive; the brick-red token replaces the first miss; the final row saw the wrong token c and is discarded."
 <svg viewBox="0 0 704 252">
@@ -51,28 +57,28 @@ To see what happens when a guess is wrong, call the three proposed tokens `a b c
   <g class="node"><rect x="256" y="90" width="66" height="32" rx="5"/></g>
   <g class="node"><rect x="328" y="90" width="66" height="32" rx="5"/></g>
   <path class="edge" d="M402 106 H438" marker-end="url(#arrow)"/>
-  <g class="node teal"><rect x="442" y="90" width="40" height="32" rx="5"/><tex class="mid" x="462" y="106">b</tex></g>
-  <text class="b" x="500" y="106">Matches guess → keep b</text>
+  <g class="node teal"><rect x="442" y="90" width="40" height="32" rx="5"/><tex class="mid" x="462" y="106">+</tex></g>
+  <text class="b" x="500" y="106">Matches guess → keep +</text>
 
-  <tex class="mid" x="48" y="150">b</tex>
+  <tex class="mid" x="48" y="150">+</tex>
   <g class="node blue"><rect x="112" y="134" width="66" height="32" rx="5"/><tex class="mid" x="145" y="150">x_t</tex></g>
   <g class="node blue"><rect x="184" y="134" width="66" height="32" rx="5"/><tex class="mid" x="217" y="150">a</tex></g>
-  <g class="node blue"><rect x="256" y="134" width="66" height="32" rx="5"/><tex class="mid" x="289" y="150">b</tex></g>
+  <g class="node blue"><rect x="256" y="134" width="66" height="32" rx="5"/><tex class="mid" x="289" y="150">+</tex></g>
   <g class="node"><rect x="328" y="134" width="66" height="32" rx="5"/></g>
   <path class="edge" d="M402 150 H438" marker-end="url(#arrow)"/>
-  <g class="node clay"><rect x="442" y="134" width="40" height="32" rx="5"/><tex class="mid" x="462" y="150">d</tex></g>
-  <text class="b accent" x="500" y="150">Reject c → emit fix d</text>
+  <g class="node clay"><rect x="442" y="134" width="40" height="32" rx="5"/><tex class="mid" x="462" y="150">b</tex></g>
+  <text class="b accent" x="500" y="150">Reject c → emit fix b</text>
 
   <tex class="mid" x="48" y="194">c</tex>
   <g class="node plain"><rect x="112" y="178" width="66" height="32" rx="5"/><tex class="mid" x="145" y="194">x_t</tex></g>
   <g class="node plain"><rect x="184" y="178" width="66" height="32" rx="5"/><tex class="mid" x="217" y="194">a</tex></g>
-  <g class="node plain"><rect x="256" y="178" width="66" height="32" rx="5"/><tex class="mid" x="289" y="194">b</tex></g>
+  <g class="node plain"><rect x="256" y="178" width="66" height="32" rx="5"/><tex class="mid" x="289" y="194">+</tex></g>
   <g class="node plain"><rect x="328" y="178" width="66" height="32" rx="5"/><tex class="mid" x="361" y="194">c</tex></g>
   <path class="edge dash" d="M402 194 H438" marker-end="url(#arrow)"/>
-  <g class="node"><rect x="442" y="178" width="40" height="32" rx="5"/><tex class="mid" x="462" y="194">e</tex></g>
+  <g class="node"><rect x="442" y="178" width="40" height="32" rx="5"/><tex class="mid" x="462" y="194">\cdots</tex></g>
   <text class="small mute" x="500" y="194">Saw wrong c → discard</text>
 
-  <text class="mid small" x="352" y="232">Row 3 never saw c; its visible prefix matches serial decoding, advancing 3 lossless tokens (a, b, d).</text>
+  <text class="mid small" x="352" y="232">Row 3 sees only return a + and predicts b. The output is a + b.</text>
 </svg>
 <svg viewBox="0 0 340 256">
   <rect class="panel" x="0" y="0" width="340" height="256" rx="12"/>
@@ -96,36 +102,61 @@ To see what happens when a guess is wrong, call the three proposed tokens `a b c
   <g class="node"><rect x="130" y="86" width="31" height="30" rx="4"/></g>
   <g class="node"><rect x="165" y="86" width="31" height="30" rx="4"/></g>
   <path class="edge" d="M198 101 H209" marker-end="url(#arrow)"/>
-  <g class="node teal"><rect x="213" y="86" width="30" height="30" rx="4"/><tex class="mid" x="228" y="101">b</tex></g>
-  <text class="small b" x="250" y="101">Keep b</text>
+  <g class="node teal"><rect x="213" y="86" width="30" height="30" rx="4"/><tex class="mid" x="228" y="101">+</tex></g>
+  <text class="small b" x="250" y="101">Keep +</text>
 
-  <tex class="mid" x="30" y="144">b</tex>
+  <tex class="mid" x="30" y="144">+</tex>
   <g class="node blue"><rect x="60" y="128" width="31" height="30" rx="4"/><tex class="mid" x="75.5" y="143">x_t</tex></g>
   <g class="node blue"><rect x="95" y="128" width="31" height="30" rx="4"/><tex class="mid" x="110.5" y="143">a</tex></g>
-  <g class="node blue"><rect x="130" y="128" width="31" height="30" rx="4"/><tex class="mid" x="145.5" y="143">b</tex></g>
+  <g class="node blue"><rect x="130" y="128" width="31" height="30" rx="4"/><tex class="mid" x="145.5" y="143">+</tex></g>
   <g class="node"><rect x="165" y="128" width="31" height="30" rx="4"/></g>
   <path class="edge" d="M198 143 H209" marker-end="url(#arrow)"/>
-  <g class="node clay"><rect x="213" y="128" width="30" height="30" rx="4"/><tex class="mid" x="228" y="143">d</tex></g>
-  <text class="small b accent" x="250" y="143">Fix c → d</text>
+  <g class="node clay"><rect x="213" y="128" width="30" height="30" rx="4"/><tex class="mid" x="228" y="143">b</tex></g>
+  <text class="small b accent" x="250" y="143">Fix c → b</text>
 
   <tex class="mid" x="30" y="186">c</tex>
   <g class="node plain"><rect x="60" y="170" width="31" height="30" rx="4"/><tex class="mid" x="75.5" y="185">x_t</tex></g>
   <g class="node plain"><rect x="95" y="170" width="31" height="30" rx="4"/><tex class="mid" x="110.5" y="185">a</tex></g>
-  <g class="node plain"><rect x="130" y="170" width="31" height="30" rx="4"/><tex class="mid" x="145.5" y="185">b</tex></g>
+  <g class="node plain"><rect x="130" y="170" width="31" height="30" rx="4"/><tex class="mid" x="145.5" y="185">+</tex></g>
   <g class="node plain"><rect x="165" y="170" width="31" height="30" rx="4"/><tex class="mid" x="180.5" y="185">c</tex></g>
   <path class="edge dash" d="M198 185 H209" marker-end="url(#arrow)"/>
-  <g class="node"><rect x="213" y="170" width="30" height="30" rx="4"/><tex class="mid" x="228" y="185">e</tex></g>
-  <text class="small mute" x="250" y="185">Drop e</text>
+  <g class="node"><rect x="213" y="170" width="30" height="30" rx="4"/><tex class="mid" x="228" y="185">\cdots</tex></g>
+  <text class="small mute" x="250" y="185">Drop</text>
 
-  <text class="mid small" x="170" y="226">Row 3 never saw c; correction d is exact</text>
+  <text class="mid small" x="170" y="226">Row 3 never saw c; it predicts b</text>
 </svg>
 ```
 
-Look at row three. Having read `a b`, Qwen wants `d` next. I already supplied `c`, but the causal mask keeps this row from seeing it. I can use `d`. Row four has seen `c`, so I have to throw away its answer, `e`.
+Row three predicts what follows the plus sign. The input already contains `c`, but the causal mask lets this row see only `return a +`. It therefore predicts the same `b` that Qwen would have picked generating one token at a time. Row four has seen the wrong `c`, so we discard its prediction. If all three guesses match, row four gives us an extra token.
 
-I got `a b d` out of that pass. Had I guessed `c` correctly, I could have kept the fourth answer too.
+Checking several rows takes more arithmetic than checking one, but the rows can share a read of the weights. We save time if drafting and checking together cost less than generating the tokens one by one.
 
-I used greedy decoding throughout. Qwen always gets the final say, so I can try all sorts of ways of drafting without changing what ends up in the file. To see whether an idea helps I only need two measurements.
+Yaniv Leviathan and colleagues[@leviathan] and Charlie Chen and colleagues[@chen] described how to accept and correct guesses when sampling so the result follows the original model's distribution. I used greedy decoding throughout. Each model picks its highest-scoring token, so I can compare their choices directly.
+
+### Where does the draft come from?
+
+If a second, smaller model writes `a + c` one token at a time, it still runs three times. The longer the draft, the more of our savings go toward waiting for it.
+
+**Multi-token prediction (MTP)** gives the model an extra training task. At `return`, it learns to predict `a` and also looks ahead to `+` and `b`. Fabian Gloeckle and colleagues attached independent prediction heads to a shared backbone, one per position[@mtp]. DeepSeek-V3 instead passes the result of one prediction module to the next[@v3]. At inference time the extra predictions can serve as guesses for the main model to check.
+
+**DFlash** uses a separately trained network. Jian Chen, Yesheng Liang and Zhijian Liu gave it intermediate outputs from the big model and a row of blank positions to fill in one pass[@dflash]. This removes the wait between guesses. The catch is that the second position doesn't yet know what the first will pick.
+
+Consider `return result` and `raise ValueError` in Python. Picking each token independently might give us `return ValueError`. That's valid Python, but now the function returns an exception class.
+
+**DSpark** and **DFlash2** handle this dependency differently.
+
+- DeepSeek's DSpark[@dspark] computes representations for the whole block in parallel, then runs a lightweight module sequentially. The second prediction can take account of whether the first was `return` or `raise`. DSpark also chooses how many guesses to verify based on the probability of the prefix surviving and the current load on the engine.
+- Inco AI's DFlash2[@dflash2] drafts in parallel. It keeps 16 candidates per position and scores all $16 \times 16$ pairs at adjacent positions in advance. Once the first position picks `raise`, the next one can look up the row for `raise` without another network pass.
+
+Sometimes we don't need a small model at all. If the file already contains `return a + b` and the model writes `return a` again, we can try `+ b` as the continuation. That's the idea behind Apoorv Saxena's **Prompt Lookup**[@lookup].
+
+### What I changed in Splash
+
+I used Inco AI's inference engine [Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a)[@splash] to run 4-bit [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit) on my 128 GB M3 Max. Qwen gets about 85 tok/s on its own. Stock Splash already combines **DFlash2 and lookup** and gets past 200 on some edits. I didn't benchmark MTP or DSpark here.
+
+I added draft sources from the editor, fine-tuned DFlash2 on coding sessions and gave it access to code it had read earlier. I also changed Splash's Metal kernels so Qwen could check more positions at once during long copies.
+
+A longer streak saves calls to Qwen, but checking more guesses can make each call slower. I compared the two effects using this ratio, including drafting, verification and waiting time in each step.
 
 $$
 \mathrm{tok/s} = \frac{\text{mean tokens written per pass}}{\text{mean seconds per pass}}
@@ -133,9 +164,7 @@ $$
 
 ## 2. Reusing code the model has already read
 
-A coding agent often has to copy code it just read.
-
-Take the `edit` tool in [Pi](https://pi.dev/). Suppose I want to add type annotations to a Python function. The model would generate arguments like these.
+[Pi](https://pi.dev/) is a terminal coding agent. To add type annotations to a Python function, the model sends both the original and replacement code to Pi’s `edit` tool.
 
 ```json
 {
@@ -149,9 +178,7 @@ Pi opens the file at `path`, finds `oldText` and replaces it with `newText`.
 
 The old text has to match the original file exactly. By the time the model calls `edit`, it has usually called `read` and seen the code. Even the `return a + b` in `newText` is there to copy.
 
-People have used this idea for grammatical error correction[@gec]. Splash's Prompt Lookup[@lookup] searches earlier text for the last few tokens of output and proposes whatever followed the match.
-
-There's a catch. When the model reads the file, it sees this.
+Xin Sun and colleagues exploited long spans shared by a sentence and its correction[@gec]. I followed Prompt Lookup[@lookup] in matching the last few output tokens against earlier text and drafting from what followed. For code edits there is a format change to handle. The model reads this Python source:
 
 ```python
 def add(a, b):
@@ -168,9 +195,7 @@ A newline becomes a backslash and an `n`. Quotes in the code pick up backslashes
 
 I picked an actual edit request to see how much this mattered. The task was to pull test setup code into a Python function. Of the 793 tokens in the reply, 341 went into `oldText`. The longest contiguous match in the input was just 18 tokens.
 
-What if I escaped the file as JSON before tokenizing it for lookup?
-
-While the GPU reads the prompt, the CPU splits recently read files at function and class boundaries. It picks two likely edits using filenames, identifiers and recent errors, fills in the path and `oldText`, serializes the result as JSON and tokenizes it. I keep those tokens in a separate index. Nothing gets added to the prompt.
+I changed what the lookup searches. While the GPU reads the prompt, the CPU splits recently read files at function and class boundaries. It picks two likely edits using filenames, identifiers and recent errors, fills in the path and `oldText`, serializes the result as JSON and tokenizes it. I keep those tokens in a separate index. Nothing gets added to the prompt.
 
 ```sketch title="Escaping the source makes all 341 tokens match" note="Top bar scales to Qwen4's exact token counts in the test setup refactor; bottom bars show measured longest contiguous match of oldText against raw prompt tokens versus the CPU JSON-escaped candidate bank."
 <svg viewBox="0 0 704 250">
@@ -329,18 +354,14 @@ I trained a regression tree on 5,358 steps to choose a draft at each pass. It lo
 
 ## 3. How do you get 98% right and still go slower?
 
-While I was working on long copies, [PR #1186](https://github.com/incoai/splash/pull/1186) turned up in Splash. Once the model settled into copying, the patch planned further ahead, from 32 tokens to 64, 128 and eventually 256. That saved calls to the little model along the way.
+In Splash [PR #1186](https://github.com/incoai/splash/pull/1186), Luckycat133 extended the copy window during long matches. The planner looks ahead 32 tokens, then 64, 128 and eventually 256, skipping calls to the drafter along the way.
 
 I built that branch and picked seven cases, ranging from copying a file and editing a few lines to writing a function from scratch. With identical inputs and outputs, I ran three rounds each with long-copy planning on and off. When enabled it proposed 5,129 tokens. Qwen accepted 5,051, or 98.48%.
-
-Then I counted how many times Qwen ran.
 
 - Off, 619 passes at 503.84 tok/s.
 - On, 617 passes at 496.76 tok/s.
 
-Two passes saved. A little slower overall.
-
-Further down in Splash I found this constant.
+Qwen accepted 5,051 guesses but saved only two passes. Splash capped the number of rows it could verify at once.
 
 ```cpp
 SPLASH_TARGET_VERIFY_ROWS = 16u
@@ -419,8 +440,6 @@ Qwen4 uses a mixture of experts (MoE). Each expert is a small network with its o
 I logged expert assignments across 8,720 eight-row passes. The 64 picks per layer averaged 28.23 distinct routed experts. I wouldn't get the eightfold reuse of a dense layer, but there was enough overlap to try going wider.
 
 I tried setting `Rows` to 32 in the Metal kernel, the GPU program that checks the draft. It wouldn't compile. Each group of GPU threads gets a small pool of fast shared memory. The M3 Max allows 32 KiB per group and the existing layout asked for over 52 KiB.
-
-Much of that space went to handling wrong guesses.
 
 ### What if row 18 is wrong?
 
@@ -509,7 +528,7 @@ $$
 \mathbb{E}[T_{\mathrm{split}}] = C_{16} + p\,C'_{16}, \qquad \mathbb{E}[T_{\mathrm{wide}}] = C_{32}
 $$
 
-The wide pass wins on average when
+Solving $C_{32}<C_{16}+pC'_{16}$ gives the break-even probability.
 
 $$
 \boxed{p > p^* = \frac{C_{32} - C_{16}}{C'_{16}}}
@@ -521,7 +540,9 @@ $$
 p^* = \frac{39.11 - 24.86}{25.19} \approx 56.6\%
 $$
 
-So I need about a six-in-ten chance of using the second half. In practice I play it safe. I use 32 rows after a full copy step, with at least 64 matching tokens behind me and 31 candidates ahead that contain no stop token.
+DSpark also considers how far a prefix is likely to survive when deciding how much to verify[@dspark]. Here I timed two fixed widths for one request during a long copy. A roughly six-in-ten chance of needing the second half makes the wider pass worthwhile.
+
+I use 32 rows when the previous copy filled its block, at least 64 tokens match behind the current position and 31 guesses are available ahead with no stop token.
 
 In this replay the model wrote two Python test scripts in a row. The first tested one configuration. The second compared three. The first change was on line 38, in the arguments passed to the command-line tool.
 
@@ -547,7 +568,7 @@ Pi's `edit` tool asks for the original code in `oldText` and its replacement in 
 
 Beyond that last quote, the file can't tell me what to call the new function, which arguments to pass or how to update the caller.
 
-Splash asks a small model called DFlash2 to guess seven tokens at once. Qwen checks them from the start and stops accepting guesses at the first mismatch. Which of these drafts would you pick?
+Splash asks DFlash2 to guess seven tokens at once. Qwen checks them from the start and stops accepting guesses at the first mismatch.
 
 ```sketch title="Six correct guesses each. How many can we keep?" note="Green slots survive along the unbroken prefix; brick-red marks the first mismatch corrected by the target model; gray matches after the miss are discarded."
 <svg viewBox="0 0 704 198">
@@ -596,11 +617,11 @@ Splash asks a small model called DFlash2 to guess seven tokens at once. Qwen che
 </svg>
 ```
 
-Both drafts got six out of seven. I'd take the second one every time. The first missed position two and wasted five good guesses. The second missed the last position and still gave me seven tokens including Qwen's correction.
+Both drafts got six tokens right. A miss at position two wastes the next five guesses and leaves just two tokens including Qwen’s correction. A miss at the end still gives seven tokens.
 
 ### Where the mistake falls
 
-DFlash[@dflash] takes intermediate outputs Qwen has already computed, the last confirmed token and seven blanks. A five-layer network fills all seven at once. Trouble is, the second blank doesn't yet know whether the first will be `return` or `raise`.
+I kept Inco AI’s DFlash2 network and candidate scoring, changing the fine-tuning loss and training examples.
 
 DFlash2[@dflash2] keeps 16 candidates per position and scores all $16\times16$ pairs at adjacent positions. Given previous token $a$, token $b$ gets its own score $U_i(b)$ plus a score for the pair.
 
@@ -610,7 +631,7 @@ $$
 
 $A_a$ and $B_b$ are the two token embeddings. The gate $g(h_i)$ lets the context influence the pairing. Once the previous position picks `raise`, I can look up the corresponding score for `ValueError`.
 
-I wanted to change how training scores a draft. If the second guess is wrong, the streak length $A$ is one. Let $p_i$ be the probability of getting guess $i$ right given that all earlier guesses were right. The chance of keeping the first three is $p_1p_2p_3$. In general,
+If the second guess is wrong, the streak length $A$ is one. Let $p_i$ be the probability of getting guess $i$ right given that all earlier guesses were right. The chance of keeping the first three is $p_1p_2p_3$. In general,
 
 $$
 P(A \ge j) = \prod_{i=1}^{j} p_i
@@ -644,7 +665,7 @@ Suppose every position is tied, so $s_i=1/2$. Set the last gradient to one and e
 
 **127, 63, 31, 15, 7, 3, 1.**
 
-I didn't give the first position any extra weight by hand. Just having the other six depend on it gave it 127 times the gradient of the last one.
+The first score appears in all seven products, the last in just one. At a tie, that gives the first position 127 times the gradient of the last.
 
 ```plot title="How match rates and position affect the reward" note="First panel: geometric series $\mathbb{E}[L]$ for $k=7$ (8 rows), $k=15$ (16 rows), and $k=31$ (32 rows). Second panel: exact relative partial derivative $2^{8-i} - 1$ across slots $i = 1\dots 7$ when each slot ties its top rival ($s_i = 0.5$)."
 {
@@ -776,6 +797,8 @@ What if the new drafter gets one more right? It'll have to start at position 6, 
 
 I went back through Pi's replies. To start at position 6, for example, I reconstructed the drafter's key and value cache from the confirmed text up to that point. The continuation served only as the answer. Doing this at every position turned 9,833 starting points into 43,097.
 
+According to [Splash’s model notes](https://github.com/incoai/splash/blob/9b9c018a3c98277a1c245917b24a96858ec18f5a/docs/models.md#L49-L53), Inco AI fine-tuned RadixArk’s Qwen4 draft weights. I started from [Inco AI’s checkpoint](https://huggingface.co/incoai/Qwen4-35B-A3B-DFlash2/tree/c5a9152602aa9af9165e518f1df3aa09688217fe) and continued training on Pi sessions.
+
 On an RTX A6000 I used LoRA to learn a low-rank update to the five draft layers, with rank set to 64. Including convolution coefficients and RMSNorm gains, that came to 12.23 million trainable parameters. I merged the updates into the drafter before running it on the Mac. Qwen stayed untouched.
 
 To isolate the fine-tuning I disabled all lookup and fixed the width at eight rows. I used 26 held-out replies about Python's `string` and `filecmp` modules.
@@ -865,7 +888,7 @@ After reserving the current position I had 2,047 slots. I kept the most recent 5
 
 I picked 1,198 positions from two held-out projects. At each position I ran the drafter twice, once with the most recent text and once with the retrieved blocks. For each window I counted how many consecutive guesses Qwen accepted.
 
-The plain recent window gave me 4,892 accepted tokens. After all that work to find the relevant code I got 4,406. Down almost 10%.
+The plain recent window gave me 4,892 accepted tokens. With the retrieved blocks I got 4,406. Down almost 10%.
 
 ### All I'd moved was the address in memory
 
@@ -959,7 +982,7 @@ So I rotate the key by $(n'-n)\omega$ as I copy it. The value never went through
 
 I kept exactly the same 383 blocks and changed only the rotation. Accepted tokens went from 4,406 to 5,071, finally ahead of the original 4,892.
 
-Would random blocks work too if I rotated them? I tried that. They came in 0.78% below the recent window.
+Rotating 383 randomly chosen blocks gave 0.78% fewer accepted tokens than the recent window.
 
 ```echarts title="The same blocks yielded 665 more tokens after rotation" note="Fixed fine-tuned draft weights across 22 held-out multi-turn requests (filedetail and templatego, context lengths 4.3K–17.1K). Bars report percentage change in retained tokens relative to the contiguous recent-2,047 baseline across raw (unshifted), random (+ RoPE shift), and virtual (attention-selected + RoPE shift)." height="330"
 {
@@ -1066,9 +1089,7 @@ I took a request from Pi's logs to extract the setup code in a Python test into 
 
 I timed each draft verification. Stock Splash averaged 23.68 milliseconds per pass. My version took 31.25.
 
-After all that optimization I'd made each call to Qwen take longer.
-
-Luckily I only needed 68 calls instead of 149. In 28 of those 68 I used a draft the CPU had prepared.
+The wider passes cut the call count from 149 to 68. In 28 of those 68 I used a draft the CPU had prepared.
 
 ```sketch title="Qwen checked 645 fewer guesses across two replays" note="Summed across two rotated replays. Gray includes unvisited tree branches and post-mismatch tokens."
 <svg viewBox="0 0 704 196">
@@ -1175,7 +1196,7 @@ Each task got 65 seconds in a single-core Linux container with 2 GB of memory. I
 
 Across three rounds I got 116 replies. Leaving out the first token of each reply, which comes from prefill, I had 37,050 tokens in 105.245 seconds of decoding. That's **352.04 tok/s**.
 
-That's where the 350 in the title comes from. It excludes reading the prompt, waiting for commands and running tests.
+It excludes reading the prompt, waiting for commands and running tests.
 
 ```data title="Three attempts per task. Which was fastest?" bars="Decode tok/s" mark="single (single-config mode)" note="Functional pass rates come from hidden post-exit tests. Pooling only the six passing runs (8,712 tokens / 32.40 s) yields 268.92 tok/s."
 Maintenance Task | Net Tokens | Mean Advance (tok/step) | Decode tok/s | Hidden Tests
@@ -1218,8 +1239,6 @@ note | One hidden test record omits first_token_ms; unguarded dict indexing rais
 ```
 
 Both scripts made up a timing record. On line 27, `"first_token_ms": 20.0` means the first token arrived after 20 milliseconds. That field is optional, but both scripts supplied it. A hidden test passed a record without it. Looking up the missing key directly raised `KeyError`.
-
-I'd gone to a lot of trouble to get it to copy code exactly as it had appeared earlier. It did.
 
 ## Appendix: A few Metal kernel changes
 
@@ -1313,11 +1332,14 @@ I also sent Splash three PRs covering [divergence after restoring a prefix snaps
 
 - [@leviathan] Leviathan, Y., Kalman, M., & Matias, Y. (2023). [Fast Inference from Transformers via Speculative Decoding](https://proceedings.mlr.press/v202/leviathan23a.html). _Proceedings of the 40th International Conference on Machine Learning (ICML)_, 19274–19286.
 - [@chen] Chen, C., Borgeaud, S., Irving, G., Lespiau, J.-B., Sifre, L., & Jumper, J. (2023). [Accelerating Large Language Model Decoding with Speculative Sampling](https://arxiv.org/abs/2302.01318). _arXiv preprint arXiv:2302.01318_.
+- [@mtp] Gloeckle, F., et al. (2024). [Better & Faster Large Language Models via Multi-token Prediction](https://arxiv.org/abs/2404.19737).
+- [@v3] DeepSeek-AI. (2024). [DeepSeek-V3 Technical Report, §2.2 Multi-Token Prediction](https://arxiv.org/html/2412.19437v1#S2.SS2).
 - [@dflash] Chen, J., Liang, Y., & Liu, Z. (2026). [DFlash: Block Diffusion for Flash Speculative Decoding](https://arxiv.org/abs/2602.06036). _arXiv preprint arXiv:2602.06036_.
-- [@dflash2] Inco AI. (2026). [DFlash2 Drafters](https://inco.ai/blog/dflash2/) & [Qwen4-35B-A3B-DFlash2 Weights](https://huggingface.co/incoai/Qwen4-35B-A3B-DFlash2).
+- [@dspark] Cheng, X., et al. (2026). [DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation](https://arxiv.org/abs/2607.05147).
+- [@dflash2] Inco AI. (2026). [DFlash 2: Keep drafting parallel](https://inco.ai/blog/dflash2/) & [Qwen4-35B-A3B-DFlash2 Weights](https://huggingface.co/incoai/Qwen4-35B-A3B-DFlash2).
+- [@lookup] Saxena, A. (2023). [Prompt Lookup Decoding](https://github.com/apoorvumang/prompt-lookup-decoding).
 - [@splash] Inco AI. (2026). [Splash Inference Engine: The Tree of Proposals](https://github.com/incoai/splash/blob/9b9c018a3c98277a1c245917b24a96858ec18f5a/docs/models.md#the-tree-of-proposals).
 - [@gec] Sun, X., Ge, T., Wei, F., & Wang, H. (2021). [Instantaneous Grammatical Error Correction with Shallow Aggressive Decoding](https://arxiv.org/abs/2106.04970). _Proceedings of ACL-IJCNLP 2021_, 5937–5947.
-- [@lookup] Saxena, A. (2023). [Prompt Lookup Decoding](https://github.com/apoorvumang/prompt-lookup-decoding).
 - [@rope] Su, J., Ahmed, M., Lu, Y., Pan, S., Bo, W., & Liu, Y. (2024). [RoFormer: Enhanced Transformer with Rotary Position Embedding](https://arxiv.org/abs/2104.09864). _Neurocomputing, 568_, 127063.
 
 # Cards
