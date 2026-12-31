@@ -3,7 +3,7 @@ title: "Making Qwen4 Decode at 350 Tokens/s on an M3 Max"
 subtitle: "what’s past is prologue"
 subtitle_source: "William Shakespeare, The Tempest, Act 2, Scene 1"
 subtitle_url: "https://www.folger.edu/explore/shakespeares-works/the-tempest/read/2/1/#line-2.1.289"
-description: "How I tuned speculative decoding in Splash to get about 350 tok/s out of Qwen4 on software engineering tasks on my M3 Max."
+description: "Replaying one code edit on my M3 Max, I got Qwen4 from 215 to 378 tokens/s. First I had to work out why it couldn’t find code it had just read."
 date: 2026-12-30
 tag: "Tech"
 tags:
@@ -14,27 +14,49 @@ tags:
   - "Agent"
 ---
 
-I wanted to see how fast I could get Qwen4 to run on my M3 Max.
+I wanted to see how much faster I could get Qwen4 to write code on my M3 Max.
 
-After tinkering with speculative decoding in Splash, I got it up to about 350 tok/s on software engineering tasks.
+I was running the 4-bit version of [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit) in 128 GB of unified memory with Inco AI’s [Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a)[@splash]. Qwen managed about 85 tokens/s one token at a time. Splash was already getting over 200 on some edits.
 
-## 1. Speculative decoding
+## 1. How many times do you write the same line?
+
+I went through some Terminal-Bench traces to see what coding agents actually ask the model to write. For a surprising amount of the code in a reply, I could scroll up a few screens and find the original.
+
+Take [Pi](https://pi.dev/), the coding agent I use in my terminal. Here’s how the model would call its `edit` tool to add type annotations to a Python function.
+
+```json
+{
+  "path": "example.py",
+  "oldText": "def add(a, b):\n    return a + b",
+  "newText": "def add(a: int, b: int) -> int:\n    return a + b"
+}
+```
+
+Pi opens the file at `path`, finds `oldText` and replaces it with `newText`.
+
+Only the signature changed, yet Qwen wrote `return a + b` twice. Count the copy Pi had just brought in with `read` and we’ve seen the same line three times.
+
+I picked a longer example from my Pi logs. Qwen was extracting the setup code in a test into a function. The tool call took 793 tokens. Of those, 341 went into `oldText` just to locate the code. Every character had to match the file.
+
+Could I fill that part in and let Qwen check it all at once?
+
+### Using the file as a draft
+
+I didn’t know where Qwen would start or stop the replacement. Even if I picked the right function, I could easily copy a few lines too many.
 
 Suppose Qwen has written `return` and the rest of the Python line will be `a + b`. For this example, count `a`, `+` and `b` as one token each.
 
 Normally Qwen runs three times. It writes `a`, reads `return a` to predict `+`, then reads `return a +` to predict `b`.
 
-What if a small model guesses `a + c` first?
+Suppose I find a similar line in the file and offer `a + c`. The last guess is wrong.
 
 Qwen can check all three positions in one pass. The first two guesses match. At the third position Qwen picks `b`, so we keep `a +` and append `b`. We get the same `a + b` with just one call to Qwen.
 
-That's speculative decoding. Spending a little time on a draft can save several calls to the big model. If the very first guess misses, we get only the token the big model picked and the drafting time goes to waste.
+That’s **speculative decoding**. Each consecutive match at the start of a draft buys an extra token on that pass. Qwen supplies the first correction itself, so it’s safe to try a piece of code even when I’m unsure about it.
 
-### How can Qwen check three positions at once?
+Checking three guesses takes four rows of input. The first holds the confirmed `return`. The next three hold the draft `a + c`. Each row predicts the next token. In the diagram $x_t$ stands for `return`.
 
-Feed Qwen the confirmed `return` together with the draft `a + c`. Each token occupies one row of the input matrix and each row predicts the next token. In the diagram $x_t$ stands for `return`.
-
-```sketch title="Why a wrong third guess still gives three tokens" note="Blue cells show the prefix visible to each row under the causal mask; green tokens match and survive; the brick-red token replaces the first miss; the final row saw the wrong token c and is discarded."
+```sketch title="Why a wrong third guess still gives three tokens" note="Each row predicts the next token using only what it has seen so far."
 <svg viewBox="0 0 704 252">
   <rect class="panel" x="0" y="0" width="704" height="252" rx="12"/>
   <text class="caps" x="24" y="28">INPUT</text>
@@ -129,56 +151,15 @@ Feed Qwen the confirmed `return` together with the draft `a + c`. Each token occ
 
 Row three predicts what follows the plus sign. The input already contains `c`, but the causal mask lets this row see only `return a +`. It therefore predicts the same `b` that Qwen would have picked generating one token at a time. Row four has seen the wrong `c`, so we discard its prediction. If all three guesses match, row four gives us an extra token.
 
-Checking several rows takes more arithmetic than checking one, but the rows can share a read of the weights. We save time if drafting and checking together cost less than generating the tokens one by one.
+I used greedy decoding, so I could just compare the top choices. For random sampling, Yaniv Leviathan and colleagues[@leviathan] and Charlie Chen and colleagues[@chen] independently showed how to preserve the original distribution.
 
-Yaniv Leviathan and colleagues[@leviathan] and Charlie Chen and colleagues[@chen] described how to accept and correct guesses when sampling so the result follows the original model's distribution. I used greedy decoding throughout. Each model picks its highest-scoring token, so I can compare their choices directly.
+Splash already looks for drafts in earlier text. In Apoorv Saxena’s Prompt Lookup[@lookup], once the model writes `return a`, you find an earlier `return a` and try the `+ b` that followed it. Xin Sun and colleagues used a similar overlap between original and corrected sentences for grammar correction[@gec].
 
-### Where does the draft come from?
+Those 341 tokens in `oldText` should have been an easy match. I searched the input. The longest stretch I could match was **18 tokens**.
 
-If a second, smaller model writes `a + c` one token at a time, it still runs three times. The longer the draft, the more of our savings go toward waiting for it.
+## 2. Where did the code Pi just read go?
 
-**Multi-token prediction (MTP)** gives the model an extra training task. At `return`, it learns to predict `a` and also looks ahead to `+` and `b`. Fabian Gloeckle and colleagues attached independent prediction heads to a shared backbone, one per position[@mtp]. DeepSeek-V3 instead passes the result of one prediction module to the next[@v3]. At inference time the extra predictions can serve as guesses for the main model to check.
-
-**DFlash** uses a separately trained network. Jian Chen, Yesheng Liang and Zhijian Liu gave it intermediate outputs from the big model and a row of blank positions to fill in one pass[@dflash]. This removes the wait between guesses. The catch is that the second position doesn't yet know what the first will pick.
-
-Consider `return result` and `raise ValueError` in Python. Picking each token independently might give us `return ValueError`. That's valid Python, but now the function returns an exception class.
-
-**DSpark** and **DFlash2** handle this dependency differently.
-
-- DeepSeek's DSpark[@dspark] computes representations for the whole block in parallel, then runs a lightweight module sequentially. The second prediction can take account of whether the first was `return` or `raise`. DSpark also chooses how many guesses to verify based on the probability of the prefix surviving and the current load on the engine.
-- Inco AI's DFlash2[@dflash2] drafts in parallel. It keeps 16 candidates per position and scores all $16 \times 16$ pairs at adjacent positions in advance. Once the first position picks `raise`, the next one can look up the row for `raise` without another network pass.
-
-Sometimes we don't need a small model at all. If the file already contains `return a + b` and the model writes `return a` again, we can try `+ b` as the continuation. That's the idea behind Apoorv Saxena's **Prompt Lookup**[@lookup].
-
-### What I changed in Splash
-
-I used Inco AI's inference engine [Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a)[@splash] to run 4-bit [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit) on my 128 GB M3 Max. Qwen gets about 85 tok/s on its own. Stock Splash already combines **DFlash2 and lookup** and gets past 200 on some edits. I didn't benchmark MTP or DSpark here.
-
-I added draft sources from the editor, fine-tuned DFlash2 on coding sessions and gave it access to code it had read earlier. I also changed Splash's Metal kernels so Qwen could check more positions at once during long copies.
-
-A longer streak saves calls to Qwen, but checking more guesses can make each call slower. I compared the two effects using this ratio, including drafting, verification and waiting time in each step.
-
-$$
-\mathrm{tok/s} = \frac{\text{mean tokens written per pass}}{\text{mean seconds per pass}}
-$$
-
-## 2. Reusing code the model has already read
-
-[Pi](https://pi.dev/) is a terminal coding agent. To add type annotations to a Python function, the model sends both the original and replacement code to Pi’s `edit` tool.
-
-```json
-{
-  "path": "example.py",
-  "oldText": "def add(a, b):\n    return a + b",
-  "newText": "def add(a: int, b: int) -> int:\n    return a + b"
-}
-```
-
-Pi opens the file at `path`, finds `oldText` and replaces it with `newText`.
-
-The old text has to match the original file exactly. By the time the model calls `edit`, it has usually called `read` and seen the code. Even the `return a + b` in `newText` is there to copy.
-
-Xin Sun and colleagues exploited long spans shared by a sentence and its correction[@gec]. I followed Prompt Lookup[@lookup] in matching the last few output tokens against earlier text and drafting from what followed. For code edits there is a format change to handle. The model reads this Python source:
+It’s easier to see what happened with the short addition example. Here’s the source Pi read.
 
 ```python
 def add(a, b):
@@ -193,11 +174,9 @@ Inside `oldText`, the same code becomes a JSON string.
 
 A newline becomes a backslash and an `n`. Quotes in the code pick up backslashes too. The tokenizer can group a newline with the indentation, so several token IDs can change at once.
 
-I picked an actual edit request to see how much this mattered. The task was to pull test setup code into a Python function. Of the 793 tokens in the reply, 341 went into `oldText`. The longest contiguous match in the input was just 18 tokens.
-
 I changed what the lookup searches. While the GPU reads the prompt, the CPU splits recently read files at function and class boundaries. It picks two likely edits using filenames, identifiers and recent errors, fills in the path and `oldText`, serializes the result as JSON and tokenizes it. I keep those tokens in a separate index. Nothing gets added to the prompt.
 
-```sketch title="Escaping the source makes all 341 tokens match" note="Top bar scales to Qwen4's exact token counts in the test setup refactor; bottom bars show measured longest contiguous match of oldText against raw prompt tokens versus the CPU JSON-escaped candidate bank."
+```sketch title="Escaping the source makes all 341 tokens match" note="Tokenizing the escaped text gives the lookup an exact match for the whole span."
 <svg viewBox="0 0 704 250">
   <rect class="panel" x="0" y="0" width="704" height="250" rx="12"/>
   <text class="caps" x="24" y="26">ANATOMY OF ONE EDIT CALL · 793 TOKENS</text>
@@ -246,22 +225,11 @@ I changed what the lookup searches. While the GPU reads the prompt, the CPU spli
 
 In the function extraction, the tool name and path took 37 tokens, the original code took 341, and another six took me up to the opening quote of `newText`. Qwen accepted all 384.
 
-I went through 110 replies across six tasks. At each position I tried to copy at least eight consecutive tokens. For `edit`, plain lookup managed that at 42.8% of positions. Adding the CPU drafts brought it to 72.1%.
+I went through 110 replies across six tasks. At each position in a recorded reply I asked whether I could copy at least eight correct tokens in a row from there.
 
-Some commands pass a whole script to Bash between `<<'EOF'` and `EOF`. The table calls these Bash heredocs. Earlier commands are often already in the right format, so escaping buys little there.
+In the four `edit` calls, adding the escaped drafts raised that share from 42.8% to 72.1%. It barely moved in the 28 replies that passed a whole script to Bash. An earlier command was often right there in the conversation, already in the right format.
 
-```data title="Which replies can reuse earlier text?" bars="Native Lookup,With CPU drafts" mark="Edit file patch" note="Scored at every committed anchor using only previously visible messages. Edit turns gain nearly 30 percentage points once serialized patch views enter the bank."
-Agent Turn Type | Replies | Scored Tokens | Native Lookup | With CPU drafts
-Bash heredoc script | 28 | 15426 | 55.5% | 55.6%
-Edit file patch | 4 | 2764 | 42.8% | 72.1%
-Write full file | 11 | 8138 | 33.6% | 33.8%
-Bash run or debug | 48 | 23120 | 14.7% | 14.9%
-Other Bash | 3 | 166 | 7.8% | 18.7%
-Read file call | 11 | 1832 | 9.3% | 13.4%
-Plain text reply | 5 | 1288 | 8.3% | 8.3%
-```
-
-### A little help from TypeScript
+### What if the name has changed?
 
 Suppose `writer` is a `Writer` and `alarm` belongs to an unrelated class. Both classes have a method named `put`. Which calls should change if I rename `Writer.put` to `saveRecord`?
 
@@ -273,84 +241,75 @@ Suppose `writer` is a `Writer` and `alarm` belongs to an unrelated class. Both c
 
 My editor already knows how to do this. In a separate experiment I kept a [TypeScript language service](https://github.com/mizorewww/envdraft/blob/9cc6c986230a1c4f6a843f8c6753bd6db8e8ca76/router/rename.cjs) running in the background. It built an in-memory project from the files Pi had seen in the session and prepared the updated callers as a draft.
 
-```sketch title="Only one of these calls to put should change" note="Across four name collisions, the matching prefix of the expected file grew from 31–54 to 143–162 tokens. Both methods matched 84 tokens on the fifth file, which had no collisions."
-<svg viewBox="0 0 704 226">
-  <rect class="panel" x="0" y="0" width="344" height="226" rx="12"/>
-  <text class="caps" x="22" y="26">WHOLE-WORD REPLACE · REGEX SUBSTITUTE</text>
-  <g class="node teal"><rect x="18" y="44" width="308" height="32" rx="5"/><text class="mono small" x="28" y="60">writer.saveRecord(item);  // ✓ valid</text></g>
-  <g class="node clay"><rect x="18" y="86" width="308" height="32" rx="5"/><text class="mono small" x="28" y="102">alarm.saveRecord(alert);  // ✗ wrong class</text></g>
-  <g class="node clay"><rect x="18" y="128" width="308" height="32" rx="5"/><text class="mono small" x="28" y="144">log("saveRecord failed"); // ✗ literal</text></g>
-  <text class="small accent b" x="22" y="186">4 collisions · 31–54 matching tokens</text>
-  <text class="small mute" x="22" y="206">Median time to ready 1.48 ms · 382.34 tok/s</text>
-
-  <rect class="panel" x="360" y="0" width="344" height="226" rx="12"/>
-  <text class="caps" x="382" y="26">TS LANGUAGE SERVICE · COMPILER DRAFT</text>
-  <g class="node teal"><rect x="378" y="44" width="308" height="32" rx="5"/><text class="mono small" x="388" y="60">writer.saveRecord(item);  // ✓ bound</text></g>
-  <g class="node teal"><rect x="378" y="86" width="308" height="32" rx="5"/><text class="mono small" x="388" y="102">alarm.put(alert);         // ✓ intact</text></g>
-  <g class="node teal"><rect x="378" y="128" width="308" height="32" rx="5"/><text class="mono small" x="388" y="144">log("put failed");        // ✓ intact</text></g>
-  <text class="small b" x="382" y="186" fill="var(--teal-ink)">4 collisions · 143–162 matching tokens</text>
-  <text class="small mute" x="382" y="206">Median time to ready 4.09 ms · 401.24 tok/s</text>
-</svg>
-<svg viewBox="0 0 340 436">
-  <rect class="panel" x="0" y="0" width="340" height="208" rx="12"/>
-  <text class="caps" x="18" y="24">WHOLE-WORD REPLACE</text>
-  <g class="node teal"><rect x="18" y="40" width="304" height="30" rx="5"/><text class="mono small" x="28" y="55">writer.saveRecord(item);  // ✓</text></g>
-  <g class="node clay"><rect x="18" y="78" width="304" height="30" rx="5"/><text class="mono small" x="28" y="93">alarm.saveRecord(alert);  // ✗ wrong</text></g>
-  <g class="node clay"><rect x="18" y="116" width="304" height="30" rx="5"/><text class="mono small" x="28" y="131">log("saveRecord failed"); // ✗ wrong</text></g>
-  <text class="small accent b" x="18" y="168">4 collisions · 31–54 matching tokens</text>
-  <text class="small mute" x="18" y="188">Median 1.48 ms · 382.34 tok/s</text>
-
-  <rect class="panel" x="0" y="222" width="340" height="214" rx="12"/>
-  <text class="caps" x="18" y="246">TS LANGUAGE SERVICE DRAFT</text>
-  <g class="node teal"><rect x="18" y="262" width="304" height="30" rx="5"/><text class="mono small" x="28" y="277">writer.saveRecord(item);  // ✓ bound</text></g>
-  <g class="node teal"><rect x="18" y="300" width="304" height="30" rx="5"/><text class="mono small" x="28" y="315">alarm.put(alert);         // ✓ intact</text></g>
-  <g class="node teal"><rect x="18" y="338" width="304" height="30" rx="5"/><text class="mono small" x="28" y="353">log("put failed");        // ✓ intact</text></g>
-  <text class="small b" x="18" y="390" fill="var(--teal-ink)">4 collisions · 143–162 matching tokens</text>
-  <text class="small mute" x="18" y="410">Median 4.09 ms · 401.24 tok/s</text>
-</svg>
-```
-
 Splash also has a small model called DFlash2 that guesses the next few tokens. Turning lookup off and using DFlash2 alone took throughput from 358 to 393 tok/s. The trouble starts after `writer.`. Lookup finds `writer.put` in the old file just as Qwen is about to write `writer.saveRecord`.
 
 The TypeScript drafts got to 401 tok/s. They took a median of 4.09 milliseconds to prepare and were ready before decoding began in all 60 runs.
 
-```echarts title="Turning off lookup helped on renames" note="60 cold-cache requests across 5 arms in rotated and reversed orders (1,404 identical net decoded tokens per arm, matching token-ID digests). Verification width fixed at 8 rows to isolate candidate quality." height="260"
-{
-  "tooltip": {"trigger": "axis", "valueFormatter": "{value} tok/s"},
-  "grid": {"left": 12, "right": 64, "top": 12, "bottom": 36},
-  "xAxis": {
-    "type": "value",
-    "min": 320,
-    "max": 420,
-    "axisLabel": {"formatter": "{value}"},
-    "name": "Net decode throughput (tok/s)",
-    "nameLocation": "middle",
-    "nameGap": 24
-  },
-  "yAxis": {
-    "type": "category",
-    "inverse": true,
-    "data": ["Native Lookup", "Text Replace", "Fixed Router", "Neural Only", "TS Compiler"]
-  },
-  "series": [
-    {
-      "type": "bar",
-      "label": {"show": true, "position": "right", "formatter": "{c}"},
-      "data": [
-        {"value": 358.26, "itemStyle": {"color": "var(--stone)"}},
-        {"value": 382.34, "itemStyle": {"color": "var(--stone)"}},
-        {"value": 390.37, "itemStyle": {"color": "var(--blue)"}},
-        {"value": 392.79, "itemStyle": {"color": "var(--stone)"}},
-        {"value": 401.24, "itemStyle": {"color": "var(--clay)"}}
-      ]
-    }
-  ]
-}
-```
+### When should I trust a match?
 
 The compiler can tell which calls need changing. It can't tell whether Qwen wants to explain the change first or run `sed`. Even the format of the next few tokens could be JSON or a shell command.
 
-I trained a regression tree on 5,358 steps to choose a draft at each pass. It looks at how much text already matches, how much is left to copy, whether the sources agree and how well each has done lately. Unless it expects extra matches, I leave Splash to its own devices.
+After `writer.`, the file and TypeScript agree on everything so far and disagree on the very next token. Halfway through `oldText`, several sources might agree for dozens more tokens. I’d spend much more time checking a draft in the second case.
+
+I trained a regression tree on 5,358 steps. At each step it considers how much has matched, how much is left, where the sources agree and how well each has done recently. I use a prepared draft only when I expect extra matches. Otherwise Splash makes its usual choice.
+
+I put the changes in [EnvDraft](https://github.com/mizorewww/envdraft). The CPU prepares code while the GPU reads the input. As Qwen writes, I can choose again at every step.
+
+```sketch title="How EnvDraft handles an edit" note="Qwen checks the draft whichever source it comes from."
+<svg viewBox="0 0 704 298">
+  <rect class="panel" x="0" y="0" width="224" height="298" rx="12"/>
+  <text class="caps" x="18" y="24">CPU · Reuse code</text>
+  <g class="node orange"><rect x="18" y="40" width="188" height="44" rx="6"/><text class="mid b" x="112" y="55">Split the file</text><text class="mid small" x="112" y="73">Escape it for oldText</text></g>
+  <g class="node orange"><rect x="18" y="94" width="188" height="44" rx="6"/><text class="mid b" x="112" y="109">Try a rename</text><text class="mid small" x="112" y="127">Find affected calls</text></g>
+  <g class="node plain"><rect x="18" y="148" width="188" height="38" rx="6"/><text class="mid b" x="112" y="167">Search earlier text</text></g>
+  <path class="edge" d="M112 186 V206" marker-end="url(#arrow)"/>
+  <g class="node violet"><rect x="18" y="210" width="188" height="66" rx="6"/><text class="mid b" x="112" y="229">Choose a draft</text><text class="mid small" x="112" y="248">How much matches?</text><text class="mid small" x="112" y="264">Do the sources agree?</text></g>
+
+  <rect class="panel" x="240" y="0" width="224" height="298" rx="12"/>
+  <text class="caps" x="258" y="24">GPU · Draft new code</text>
+  <g class="node violet"><rect x="258" y="40" width="188" height="52" rx="6"/><text class="mid b" x="352" y="57">Find relevant code</text><text class="mid small" x="352" y="78">Keep recent text too</text></g>
+  <path class="edge" d="M352 92 V110" marker-end="url(#arrow)"/>
+  <g class="node blue"><rect x="258" y="114" width="188" height="62" rx="6"/><text class="mid b" x="352" y="132">DFlash2</text><text class="mid small" x="352" y="150">Predict what follows</text><text class="mid small" x="352" y="166">Seven tokens at once</text></g>
+  <path class="edge" d="M206 243 H254" marker-end="url(#arrow)"/>
+  <path class="edge" d="M352 176 V206" marker-end="url(#arrow)"/>
+  <g class="node plain"><rect x="258" y="210" width="188" height="66" rx="6"/><text class="mid b" x="352" y="229">Pick a batch size</text><text class="mid small" x="352" y="248">Short for new code</text><text class="mid small" x="352" y="264">Long for copies</text></g>
+
+  <rect class="panel" x="480" y="0" width="224" height="298" rx="12"/>
+  <text class="caps" x="498" y="24">Qwen · Verify</text>
+  <g class="node teal"><rect x="498" y="40" width="188" height="72" rx="6"/><text class="mid b" x="592" y="58">Qwen4-35B-A3B</text><text class="mid small" x="592" y="77">Check several rows</text><text class="mid small" x="592" y="95">Count initial matches</text></g>
+  <path class="edge" d="M446 243 H466 V76 H494" marker-end="url(#arrow)"/>
+  <path class="edge" d="M592 112 V134" marker-end="url(#arrow)"/>
+  <g class="node plain"><rect x="498" y="138" width="188" height="58" rx="6"/><text class="mid b" x="592" y="156">At the first miss</text><text class="mid small" x="592" y="178">Use Qwen’s own token</text></g>
+  <path class="edge" d="M592 196 V218" marker-end="url(#arrow)"/>
+  <g class="node clay"><rect x="498" y="222" width="188" height="42" rx="21"/><text class="mid b" x="592" y="243">Continue from there</text></g>
+  <path class="edge dash" d="M592 264 V286 H232 V66 H254" marker-end="url(#arrow)"/>
+</svg>
+<svg viewBox="0 0 340 554">
+  <rect class="panel" x="0" y="0" width="340" height="170" rx="12"/>
+  <text class="caps" x="16" y="24">1 · Prepare drafts</text>
+  <g class="node orange"><rect x="16" y="38" width="148" height="46" rx="6"/><text class="mid b" x="90" y="54">Escape code</text><text class="mid small" x="90" y="72">Fill oldText</text></g>
+  <g class="node orange"><rect x="176" y="38" width="148" height="46" rx="6"/><text class="mid b" x="250" y="54">Try a rename</text><text class="mid small" x="250" y="72">Find affected calls</text></g>
+  <path class="edge" d="M90 84 V102 H170 V108" marker-end="url(#arrow)"/>
+  <path class="edge" d="M250 84 V102 H170" />
+  <g class="node violet"><rect x="16" y="112" width="308" height="42" rx="6"/><text class="mid b" x="170" y="127">Choose a draft</text><text class="mid small" x="170" y="144">Check length, agreement and recent matches</text></g>
+
+  <rect class="panel" x="0" y="184" width="340" height="176" rx="12"/>
+  <text class="caps" x="16" y="208">2 · Ask the small model</text>
+  <g class="node violet"><rect x="16" y="222" width="308" height="42" rx="6"/><text class="mid b" x="170" y="237">When writing new code</text><text class="mid small" x="170" y="254">Include earlier code alongside recent text</text></g>
+  <path class="edge" d="M170 264 V276" marker-end="url(#arrow)"/>
+  <g class="node blue"><rect x="16" y="280" width="148" height="62" rx="6"/><text class="mid b" x="90" y="300">DFlash2</text><text class="mid small" x="90" y="318">Draft seven</text><text class="mid small" x="90" y="333">tokens at once</text></g>
+  <g class="node plain"><rect x="176" y="280" width="148" height="62" rx="6"/><text class="mid b" x="250" y="300">Pick a batch</text><text class="mid small" x="250" y="318">Short for edits</text><text class="mid small" x="250" y="333">Long for copies</text></g>
+
+  <rect class="panel" x="0" y="374" width="340" height="180" rx="12"/>
+  <text class="caps" x="16" y="398">3 · Check with Qwen</text>
+  <g class="node teal"><rect x="16" y="412" width="308" height="48" rx="6"/><text class="mid b" x="170" y="429">Check several positions at once</text><text class="mid small" x="170" y="447">Keep the matching prefix</text></g>
+  <path class="edge" d="M170 460 V476" marker-end="url(#arrow)"/>
+  <g class="node clay"><rect x="16" y="480" width="308" height="36" rx="18"/><text class="mid b" x="170" y="498">Append Qwen’s own token</text></g>
+  <text class="mid small mute" x="170" y="536">Choose again on the next step</text>
+</svg>
+```
+
+I could now recover all of `oldText`. With hundreds of tokens ready to go, how many could Qwen actually check at once?
 
 ## 3. How do you get 98% right and still go slower?
 
@@ -371,75 +330,23 @@ Those 16 rows are rows of Qwen's input matrix, regardless of how many lines of s
 
 On easy copies the original lookup often filled all 15 slots already. Even with 256 tokens ready, the GPU still needed 16 passes.
 
+I’d been counting matches. To work out whether a longer draft paid off, I also needed the time per step, including drafting, waiting and verification.
+
+$$
+\mathrm{tok/s} = \frac{\text{mean tokens written per pass}}{\text{mean seconds per pass}}
+$$
+
 ### Changing 16 to 32
 
 One row took 11.8 milliseconds on my M3 Max. Sixteen took 24.9. About 13 extra milliseconds bought me another 15 rows.
 
-In a dense layer, once I've paid to read the weights from memory, I can use them on several rows. Each 4-bit weight costs half a byte and each multiply-add counts as two operations. With $m$ rows I get $4m$ operations per byte.
+In a dense layer, several rows can use the weights I fetch once. Qwen4 is a mixture of experts (MoE). Besides a shared expert, each row picks eight of 256 routed experts. Different picks mean fetching different weights.
 
-Qwen4 uses a mixture of experts (MoE). Each expert is a small network with its own weights. Every token goes through a shared expert and eight more chosen from 256 routed experts. Wherever two tokens pick the same expert, they can share a read of its weights.
-
-```sketch title="How much can different rows share?" note="Purple blocks denote weight tiles fetched from unified memory. Dense layers share one weight read across all rows; MoE reuse depends on the deduplicated count of active routed experts U(m)."
-<svg viewBox="0 0 704 214">
-  <rect class="panel" x="0" y="0" width="344" height="214" rx="12"/>
-  <text class="caps" x="22" y="26">DENSE GEMM · FULL WEIGHT SHARING</text>
-  <g class="node blue"><rect x="22" y="46" width="52" height="24" rx="4"/><tex class="mid" x="48" y="58">x_1</tex></g>
-  <g class="node blue"><rect x="22" y="76" width="52" height="24" rx="4"/><tex class="mid" x="48" y="88">x_2</tex></g>
-  <g class="node blue"><rect x="22" y="106" width="52" height="24" rx="4"/><tex class="mid" x="48" y="118">x_3</tex></g>
-  <g class="node blue"><rect x="22" y="136" width="52" height="24" rx="4"/><tex class="mid" x="48" y="148">x_4</tex></g>
-  <path class="edge" d="M74 58 H114" marker-end="url(#arrow)"/>
-  <path class="edge" d="M74 88 H114" marker-end="url(#arrow)"/>
-  <path class="edge" d="M74 118 H114" marker-end="url(#arrow)"/>
-  <path class="edge" d="M74 148 H114" marker-end="url(#arrow)"/>
-  <g class="node violet"><rect x="118" y="46" width="112" height="114" rx="6"/><tex class="mid" x="174" y="94">W^\top</tex><text class="mid small" x="174" y="118">Fetched once</text></g>
-  <path class="edge" d="M230 58 H266" marker-end="url(#arrow)"/>
-  <path class="edge" d="M230 88 H266" marker-end="url(#arrow)"/>
-  <path class="edge" d="M230 118 H266" marker-end="url(#arrow)"/>
-  <path class="edge" d="M230 148 H266" marker-end="url(#arrow)"/>
-  <g class="node teal"><rect x="270" y="46" width="52" height="114" rx="6"/><tex class="mid" x="296" y="103">Y_{1:4}</tex></g>
-  <tex class="mid small" x="172" y="188">I_{\mathrm{dense}}(m) = 4m\;\mathrm{FLOP/Byte}</tex>
-
-  <rect class="panel" x="360" y="0" width="344" height="214" rx="12"/>
-  <text class="caps" x="382" y="26">SPARSE MOE · 256 ROUTED + 1 SHARED</text>
-  <g class="node blue"><rect x="382" y="46" width="52" height="24" rx="4"/><tex class="mid" x="408" y="58">x_1</tex></g>
-  <g class="node blue"><rect x="382" y="76" width="52" height="24" rx="4"/><tex class="mid" x="408" y="88">x_2</tex></g>
-  <g class="node blue"><rect x="382" y="106" width="52" height="24" rx="4"/><tex class="mid" x="408" y="118">x_3</tex></g>
-  <g class="node blue"><rect x="382" y="136" width="52" height="24" rx="4"/><tex class="mid" x="408" y="148">x_4</tex></g>
-  <path class="edge" d="M434 58 H478" marker-end="url(#arrow)"/>
-  <path class="edge" d="M434 88 H460 V62 H478" marker-end="url(#arrow)"/>
-  <path class="edge" d="M434 118 H466 V98 H478" marker-end="url(#arrow)"/>
-  <path class="edge" d="M434 148 H478" marker-end="url(#arrow)"/>
-  <g class="node violet"><rect x="482" y="44" width="198" height="32" rx="5"/><text class="mid small b" x="581" y="60">Shared + hot experts (GEMM)</text></g>
-  <g class="node plain"><rect x="482" y="86" width="198" height="32" rx="5"/><text class="mid small" x="581" y="102">Partially shared (2–3 rows)</text></g>
-  <g class="node clay"><rect x="482" y="128" width="198" height="32" rx="5"/><text class="mid small" x="581" y="144">Scattered tail (1-row GEMV)</text></g>
-  <tex class="mid small" x="532" y="188">I_{\mathrm{MoE}}(m) = \frac{4m(K+1)}{U(m)+1}\;\mathrm{FLOP/Byte}</tex>
-</svg>
-<svg viewBox="0 0 340 420">
-  <rect class="panel" x="0" y="0" width="340" height="202" rx="12"/>
-  <text class="caps" x="18" y="24">DENSE GEMM · FULL SHARING</text>
-  <g class="node blue"><rect x="18" y="42" width="48" height="108" rx="5"/><tex class="mid" x="42" y="96">X_{1:4}</tex></g>
-  <path class="edge" d="M66 96 H104" marker-end="url(#arrow)"/>
-  <g class="node violet"><rect x="108" y="42" width="120" height="108" rx="6"/><tex class="mid" x="168" y="86">W^\top</tex><text class="mid small" x="168" y="110">Fetched once</text></g>
-  <path class="edge" d="M228 96 H266" marker-end="url(#arrow)"/>
-  <g class="node teal"><rect x="270" y="42" width="52" height="108" rx="5"/><tex class="mid" x="296" y="96">Y_{1:4}</tex></g>
-  <tex class="mid small" x="170" y="176">I_{\mathrm{dense}}(m) = 4m\;\mathrm{FLOP/Byte}</tex>
-
-  <rect class="panel" x="0" y="216" width="340" height="204" rx="12"/>
-  <text class="caps" x="18" y="240">SPARSE MOE · ROUTED TILES</text>
-  <g class="node blue"><rect x="18" y="258" width="48" height="108" rx="5"/><tex class="mid" x="42" y="312">X_{1:4}</tex></g>
-  <path class="edge" d="M66 274 H104" marker-end="url(#arrow)"/>
-  <path class="edge" d="M66 312 H104" marker-end="url(#arrow)"/>
-  <path class="edge" d="M66 350 H104" marker-end="url(#arrow)"/>
-  <g class="node violet"><rect x="108" y="256" width="214" height="30" rx="5"/><text class="mid small b" x="215" y="271">Shared + hot experts (GEMM)</text></g>
-  <g class="node plain"><rect x="108" y="296" width="214" height="30" rx="5"/><text class="mid small" x="215" y="311">Partially shared (2–3 rows)</text></g>
-  <g class="node clay"><rect x="108" y="336" width="214" height="30" rx="5"/><text class="mid small" x="215" y="351">Scattered tail (1-row GEMV)</text></g>
-  <tex class="mid small" x="170" y="394">I_{\mathrm{MoE}}(m) = 4m(K+1) / (U(m)+1)</tex>
-</svg>
-```
-
-I logged expert assignments across 8,720 eight-row passes. The 64 picks per layer averaged 28.23 distinct routed experts. I wouldn't get the eightfold reuse of a dense layer, but there was enough overlap to try going wider.
+I logged 8,720 passes of eight rows. Across 64 picks per layer I saw just 28.23 distinct routed experts on average. There was enough overlap to make me wonder how much time I could save by combining two 16-row passes.
 
 I tried setting `Rows` to 32 in the Metal kernel, the GPU program that checks the draft. It wouldn't compile. Each group of GPU threads gets a small pool of fast shared memory. The M3 Max allows 32 KiB per group and the existing layout asked for over 52 KiB.
+
+Some of that memory was there to deal with wrong guesses.
 
 ### What if row 18 is wrong?
 
@@ -449,15 +356,11 @@ To discard everything from row 18 onward, I can move the write pointer back and 
 
 Three quarters of Qwen4's layers use Gated DeltaNet (GDN). Each row changes the same state. If $f_{18}$ is the update for row 18, then $S_{18}=f_{18}(S_{17})$. After 32 rows, I have $S_{32}$ in hand and need $S_{17}$ to continue.
 
-$$
-S_{17} = (f_{17} \circ f_{16} \circ \cdots \circ f_1)(S_0)
-$$
-
 I kept the per-row updates in `GdnTape` in device memory. Once I knew which rows survived, I could replay them in the original order and stop at row 17. That let me drop the big `GdnPendingShared` buffer from threadgroup memory.
 
 I reused the space for the queries once I was done with them and split history scoring between two threadgroups of 16 rows each.
 
-```sketch title="Getting back to row 17 after computing 32" note="When 17 rows survive and 15 are discarded, GDN replays accepted updates straight from device GdnTape to recover $S_{17}$ without allocating >52 KiB of threadgroup buffers; the lean kernel also trims 8-row MoE static SRAM by 36.3%."
+```sketch title="Getting back to row 17 after computing 32" note="Save the updates for each row and replay only the ones we keep."
 <svg viewBox="0 0 704 252">
   <rect class="panel" x="0" y="0" width="704" height="252" rx="12"/>
   <text class="caps" x="24" y="24">CHAIN32 VERIFICATION · 32 ROWS SUBMITTED, MISMATCH AT ROW 18</text>
@@ -505,18 +408,11 @@ I reused the space for the queries once I was done with them and split history s
 
 I tested resuming at all 32 stopping points. Then I used the long-copy planner from Splash [PR #1186](https://github.com/incoai/splash/pull/1186) to prepare 31 guesses. With the known token at the start, that's 32 rows. I fed the same input to two 16-row passes and to a single 32-row pass.
 
-```data title="Checking the same 31 guesses in different batch sizes" bars="Mean Wall Time (ms)" mark="1 × 32 rows" note="57 distinct anchors × 4 rotated restarts = 228 aligned pairs; all 28 full completions match token-for-token across arms. 1 × 32 beat 2 × 16 on all 228 pairs."
-Calls × Physical Rows | Mean Wall Time (ms) | Mean GPU Time (ms) | Suite Throughput (tok/s)
-4 × 8 rows | 69.16 | 66.88 | 416.67
-2 × 16 rows | 50.88 | 49.64 | 504.37
-1 × 32 rows | 39.55 | 38.94 | 584.21
-```
-
-Two passes took 50.88 milliseconds. One took 39.55.
+I ran four rounds at 57 starting positions. Two passes averaged 50.88 milliseconds. One took 39.55.
 
 ### When I'd rather do it in two passes
 
-In 220 of those 228 cases I got all the way through 32 rows. What if the fourth guess was wrong? With 16 rows I could stop after the first batch. With 32 I'd have paid for the whole thing.
+In 220 of the 228 runs I got all the way through 32 rows. What if the fourth guess was wrong? With 16 rows I could stop after the first batch. With 32 I'd have paid for the whole thing.
 
 I took a correct draft and planted a `!` at selected positions from 1 through 31. I made a point of trying position 16.
 
@@ -540,7 +436,7 @@ $$
 p^* = \frac{39.11 - 24.86}{25.19} \approx 56.6\%
 $$
 
-DSpark also considers how far a prefix is likely to survive when deciding how much to verify[@dspark]. Here I timed two fixed widths for one request during a long copy. A roughly six-in-ten chance of needing the second half makes the wider pass worthwhile.
+A six-in-ten chance of needing the second half was enough. DeepSeek’s DSpark[@dspark] estimates how far the draft will survive and accounts for engine load when choosing a length. On my Mac I only had to pick between two widths, so I used a simple rule.
 
 I use 32 rows when the previous copy filled its block, at least 64 tokens match behind the current position and 31 guesses are available ahead with no stop token.
 
@@ -553,14 +449,14 @@ In this replay the model wrote two Python test scripts in a row. The first teste
 
 Each bar is one verification pass. While copying the first 37 lines into the second script, Qwen wrote 32 tokens on each of 13 consecutive passes. Click bar 18 to see where it reached the changed arguments and kept just two tokens.
 
-```widget src="../../widgets/envdraft/burst.js" title="Step 18 produced just two tokens" note="Backed by real M3 Max measurements (turn19.csv and width.csv). Switch tabs at the top to play the 24-step trace or test injected mismatch positions."
+```widget src="../../widgets/envdraft/burst.js" title="Step 18 produced just two tokens" note="On the second tab, move the first error to compare the two strategies."
 ../../images/envdraft/w-burst-en.png | Static image: Verified rows vs. committed tokens across 24 steps of a 518-token reply, highlighting 13 consecutive 32-row hits (416 tokens at 641.5 tok/s) and Step 18's 2-token diff boundary
 ../../images/envdraft/w-burst-en-n.png | Mobile version of the static figure
 ```
 
-## 4. What about the rest of the code?
+## 4. What happens when the copy runs out?
 
-Pi's `edit` tool asks for the original code in `oldText` and its replacement in `newText`. When extracting a helper for test setup, the CPU could prepare the path and escaped source all the way up to this point.
+Back in the edit that extracted a function, the 384 tokens I’d prepared on the CPU took me right up to this quote.
 
 ```text
 ", "newText": "
@@ -568,9 +464,21 @@ Pi's `edit` tool asks for the original code in `oldText` and its replacement in 
 
 Beyond that last quote, the file can't tell me what to call the new function, which arguments to pass or how to update the caller.
 
+Here I really did need a guess. A small model generating seven guesses one by one would still need seven passes. If Qwen could check them all at once, could I draft them all at once too?
+
+**Multi-token prediction (MTP)** gives the model an extra training task. At `return`, it learns to predict `a` and also looks ahead to `+` and `b`. Fabian Gloeckle and colleagues attached independent prediction heads to a shared backbone, one per position[@mtp]. DeepSeek-V3 instead passes the result of one prediction module to the next[@v3]. At inference time the extra predictions can serve as guesses for the main model to check.
+
+**DFlash** uses a separately trained network. Jian Chen, Yesheng Liang and Zhijian Liu gave it intermediate outputs from the big model and a row of blank positions to fill in one pass[@dflash]. This removes the wait between guesses. The catch is that the second position doesn't yet know what the first will pick.
+
+Consider `return result` and `raise ValueError` in Python. Picking each token independently might give us `return ValueError`. That's valid Python, but now the function returns an exception class.
+
+DSpark computes the representations in parallel and then makes the choices in order with a lightweight module. Splash uses Inco AI’s **DFlash2**[@dflash2]. It keeps 16 candidates per position and scores all $16\times16$ pairs at adjacent positions in parallel. Once it picks `raise`, it can look up the row for `raise` without running the network again.
+
 Splash asks DFlash2 to guess seven tokens at once. Qwen checks them from the start and stops accepting guesses at the first mismatch.
 
-```sketch title="Six correct guesses each. How many can we keep?" note="Green slots survive along the unbroken prefix; brick-red marks the first mismatch corrected by the target model; gray matches after the miss are discarded."
+### Is six out of seven good enough?
+
+```sketch title="Six correct guesses each. How many can we keep?" note="Each draft misses once. Only the position of the miss changes."
 <svg viewBox="0 0 704 198">
   <rect class="panel" x="0" y="0" width="704" height="198" rx="12"/>
   <text class="small b ink" x="28" y="28">Draft A: Misses at slot 2 (five later matches follow a broken prefix)</text>
@@ -619,17 +527,7 @@ Splash asks DFlash2 to guess seven tokens at once. Qwen checks them from the sta
 
 Both drafts got six tokens right. A miss at position two wastes the next five guesses and leaves just two tokens including Qwen’s correction. A miss at the end still gives seven tokens.
 
-### Where the mistake falls
-
-I kept Inco AI’s DFlash2 network and candidate scoring, changing the fine-tuning loss and training examples.
-
-DFlash2[@dflash2] keeps 16 candidates per position and scores all $16\times16$ pairs at adjacent positions. Given previous token $a$, token $b$ gets its own score $U_i(b)$ plus a score for the pair.
-
-$$
-S_i(a, b) = U_i(b) + \bigl\langle A_a \odot g(h_i),\; B_b \bigr\rangle
-$$
-
-$A_a$ and $B_b$ are the two token embeddings. The gate $g(h_i)$ lets the context influence the pairing. Once the previous position picks `raise`, I can look up the corresponding score for `ValueError`.
+I wanted to push the first mistake as far back as possible. I kept DFlash2’s network and scoring method and changed what I rewarded during fine-tuning.
 
 If the second guess is wrong, the streak length $A$ is one. Let $p_i$ be the probability of getting guess $i$ right given that all earlier guesses were right. The chance of keeping the first three is $p_1p_2p_3$. In general,
 
@@ -643,102 +541,19 @@ $$
 \mathbb{E}[L] = 1 + \sum_{j=1}^{k} \prod_{i=1}^{j} p_i
 $$
 
-Here $k=7$. During training I know the correct token $y_i$. If the right answer `raise` scores 5 and its strongest rival `return` scores 3, the margin $m_i$ is 2. I evaluate each $S_i$ with the correct previous token.
+For training I needed a stand-in for those probabilities. I compared the correct token with the highest-scoring wrong one. If `raise` scores five and `return` scores three, the margin $m_i$ is two. I use the row of the pair table corresponding to the correct previous token.
 
-$$
-m_i = S_i(y_i) - \max_{v \ne y_i} S_i(v)
-$$
-
-A positive margin wins. A negative one loses. To get a differentiable score, I use $s_i=\sigma(m_i/\tau)$ with the sigmoid function $\sigma$ and temperature $\tau=0.75$. A tie scores 0.5 and a big lead scores close to 1. I substitute these scores for $p_i$ and drop the constant 1 to get the training reward.
+A positive margin wins. A negative one loses. To get a differentiable score, I use $s_i=\sigma(m_i/\tau)$ with the sigmoid function $\sigma$ and temperature $\tau=0.75$. A tie scores 0.5 and a big lead scores close to 1. For DFlash2, $k=7$. I substitute these scores for $p_i$ and drop the constant 1 to get the training reward.
 
 $$
 \boxed{R_{\mathrm{prefix}} = \sum_{j=1}^{7} \prod_{i=1}^{j} s_i}
 $$
 
-Take the derivative with respect to margin $i$. The first $i-1$ terms don't contain $s_i$. Every term after that does.
-
-$$
-\frac{\partial R_{\mathrm{prefix}}}{\partial m_i} = \sum_{j=i}^{7} \left(\prod_{r \ne i}^{j} s_r\right) \frac{\partial s_i}{\partial m_i} = \frac{1 - s_i}{\tau} \sum_{j=i}^{7} \prod_{r=1}^{j} s_r
-$$
-
-Suppose every position is tied, so $s_i=1/2$. Set the last gradient to one and each position gets $2^{8-i}-1$.
-
-**127, 63, 31, 15, 7, 3, 1.**
-
-The first score appears in all seven products, the last in just one. At a tie, that gives the first position 127 times the gradient of the last.
-
-```plot title="How match rates and position affect the reward" note="First panel: geometric series $\mathbb{E}[L]$ for $k=7$ (8 rows), $k=15$ (16 rows), and $k=31$ (32 rows). Second panel: exact relative partial derivative $2^{8-i} - 1$ across slots $i = 1\dots 7$ when each slot ties its top rival ($s_i = 0.5$)."
-{
-  "cols": 2,
-  "legend": [
-    {"label": "32-row verify (k=31)", "color": "var(--clay)", "shape": "line"},
-    {"label": "16-row verify (k=15)", "color": "var(--blue)", "shape": "line"},
-    {"label": "8-row verify (k=7)", "color": "var(--teal)", "shape": "line"}
-  ],
-  "panels": [
-    {
-      "title": "Expected advance $\\mathbb{E}[L]$ vs. hit rate $\\alpha$",
-      "height": 265,
-      "narrowHeight": 230,
-      "x": {"domain": [0.5, 1.0], "tickFormat": ".0%", "label": "Hit rate α"},
-      "y": {"domain": [0, 33], "label": "Tokens per step"},
-      "grid": true,
-      "marks": [
-        {"mark": "line", "data": [
-          {"a": 0.50, "l": 2.00}, {"a": 0.55, "l": 2.22}, {"a": 0.60, "l": 2.50}, {"a": 0.65, "l": 2.86},
-          {"a": 0.70, "l": 3.33}, {"a": 0.75, "l": 4.00}, {"a": 0.80, "l": 4.99}, {"a": 0.85, "l": 6.62},
-          {"a": 0.90, "l": 9.69}, {"a": 0.93, "l": 13.02}, {"a": 0.96, "l": 19.23}, {"a": 0.98, "l": 25.33}, {"a": 1.00, "l": 32.00}
-        ], "x": "a", "y": "l", "stroke": "var(--clay)", "strokeWidth": 2.2},
-        {"mark": "line", "data": [
-          {"a": 0.50, "l": 2.00}, {"a": 0.55, "l": 2.22}, {"a": 0.60, "l": 2.50}, {"a": 0.65, "l": 2.85},
-          {"a": 0.70, "l": 3.32}, {"a": 0.75, "l": 3.96}, {"a": 0.80, "l": 4.86}, {"a": 0.85, "l": 6.17},
-          {"a": 0.90, "l": 8.15}, {"a": 0.93, "l": 9.81}, {"a": 0.96, "l": 12.00}, {"a": 0.98, "l": 13.79}, {"a": 1.00, "l": 16.00}
-        ], "x": "a", "y": "l", "stroke": "var(--blue)", "strokeWidth": 2},
-        {"mark": "line", "data": [
-          {"a": 0.50, "l": 1.99}, {"a": 0.55, "l": 2.20}, {"a": 0.60, "l": 2.46}, {"a": 0.65, "l": 2.77},
-          {"a": 0.70, "l": 3.14}, {"a": 0.75, "l": 3.60}, {"a": 0.80, "l": 4.16}, {"a": 0.85, "l": 4.85},
-          {"a": 0.90, "l": 5.70}, {"a": 0.95, "l": 6.73}, {"a": 1.00, "l": 8.00}
-        ], "x": "a", "y": "l", "stroke": "var(--teal)", "strokeWidth": 2.2},
-        {"mark": "dot", "data": [
-          {"a": 0.80, "l": 4.16}, {"a": 0.90, "l": 5.70}
-        ], "x": "a", "y": "l", "fill": "var(--teal)", "r": 4, "tip": ["a", "l"]},
-        {"mark": "text", "data": [
-          {"a": 0.80, "l": 4.16, "t": "80% → 4.16"}
-        ], "x": "a", "y": "l", "text": "t", "dx": -18, "dy": -12, "fill": "var(--ink)"},
-        {"mark": "text", "data": [
-          {"a": 0.90, "l": 5.70, "t": "90% → 5.70 (+37%)"}
-        ], "x": "a", "y": "l", "text": "t", "dx": -6, "dy": 15, "fill": "var(--ink)"}
-      ]
-    },
-    {
-      "title": "Natural gradient ratio of $R_{\\mathrm{prefix}}$ by slot",
-      "height": 265,
-      "narrowHeight": 230,
-      "x": {"label": "Draft slot i", "domain": ["1", "2", "3", "4", "5", "6", "7"]},
-      "y": {"domain": [0, 142], "label": "Relative gradient (slot 7 = 1)"},
-      "grid": true,
-      "marks": [
-        {"mark": "barY", "data": [
-          {"i": "1", "g": 127}, {"i": "2", "g": 63}, {"i": "3", "g": 31},
-          {"i": "4", "g": 15}, {"i": "5", "g": 7}, {"i": "6", "g": 3}, {"i": "7", "g": 1}
-        ], "x": "i", "y": "g", "fill": "var(--clay)", "tip": ["i", "g"]},
-        {"mark": "text", "data": [
-          {"i": "1", "g": 127, "t": "127"}, {"i": "2", "g": 63, "t": "63"}, {"i": "3", "g": 31, "t": "31"},
-          {"i": "4", "g": 15, "t": "15"}, {"i": "5", "g": 7, "t": "7"}, {"i": "6", "g": 3, "t": "3"}, {"i": "7", "g": 1, "t": "1"}
-        ], "x": "i", "y": "g", "text": "t", "dy": -8, "fill": "var(--ink)"}
-      ]
-    }
-  ]
-}
-```
+The first score now appears in all seven products. The last appears just once. When the correct and best wrong answers tie at every position, the gradient on the first margin is **127 times** the gradient on the last.
 
 That cuts both ways. Get the first token badly wrong and $s_1$ approaches zero. The other six positions barely learn anything. And the correct token can lose even earlier by missing the top 16.
 
 In [the training code](https://github.com/mizorewww/envdraft/blob/9cc6c986230a1c4f6a843f8c6753bd6db8e8ca76/tuning/fit.py) I kept cross-entropy over the vocabulary for individual tokens and conditional cross-entropy given the correct predecessor for pairs. I added a penalty for missing the top 16 and subtracted the prefix reward.
-
-$$
-\mathcal{L} = 0.25\,\mathcal{L}_{\mathrm{vocab}} + 0.65\,\mathcal{L}_{\mathrm{edge}} + 0.10\,\mathcal{L}_{\mathrm{top16}} - 0.25\,R_{\mathrm{prefix}}
-$$
 
 ### The starting points missing from my logs
 
@@ -748,53 +563,6 @@ Suppose it starts at position 0, gets four right and Qwen supplies one more. The
 
 What if the new drafter gets one more right? It'll have to start at position 6, which it never saw as a starting point in training.
 
-```sketch title="Filling in the starting points the old drafter skipped" note="Blue nodes mark the 9,833 anchors visited during stock rollouts; purple and green nodes mark the 33,264 interior positions reconstructed from committed draft KV states, totaling 43,097 training anchors."
-<svg viewBox="0 0 704 222">
-  <rect class="panel" x="0" y="0" width="704" height="222" rx="12"/>
-  <text class="small b ink" x="28" y="26">Visited anchors only: interior offsets have zero training examples</text>
-  <text class="end small mute" x="676" y="26">Stock jump: 5 tokens (0 → 5)</text>
-  <path class="edge" d="M52 62 V46 H652 V62" marker-end="url(#arrow)"/>
-  <g class="node blue"><rect x="28" y="66" width="48" height="30" rx="5"/><text class="mid mono" x="52" y="81">t+0</text></g>
-  <g class="node"><rect x="148" y="66" width="48" height="30" rx="5"/><text class="mid mono mute" x="172" y="81">t+1</text></g>
-  <g class="node"><rect x="268" y="66" width="48" height="30" rx="5"/><text class="mid mono mute" x="292" y="81">t+2</text></g>
-  <g class="node"><rect x="388" y="66" width="48" height="30" rx="5"/><text class="mid mono mute" x="412" y="81">t+3</text></g>
-  <g class="node"><rect x="508" y="66" width="48" height="30" rx="5"/><text class="mid mono mute" x="532" y="81">t+4</text></g>
-  <g class="node blue"><rect x="628" y="66" width="48" height="30" rx="5"/><text class="mid mono" x="652" y="81">t+5</text></g>
-
-  <text class="small b ink" x="28" y="124">Full-anchor expansion: replay committed KV + 7 masks at every offset</text>
-  <text class="end small" x="676" y="124" fill="var(--teal-ink)">Covers new landing at t+4</text>
-  <path class="edge" d="M52 156 V140 H532 V156" marker-end="url(#arrow)"/>
-  <g class="node blue"><rect x="28" y="160" width="48" height="30" rx="5"/><text class="mid mono" x="52" y="175">t+0</text></g>
-  <g class="node violet"><rect x="148" y="160" width="48" height="30" rx="5"/><text class="mid mono" x="172" y="175">t+1</text></g>
-  <g class="node violet"><rect x="268" y="160" width="48" height="30" rx="5"/><text class="mid mono" x="292" y="175">t+2</text></g>
-  <g class="node violet"><rect x="388" y="160" width="48" height="30" rx="5"/><text class="mid mono" x="412" y="175">t+3</text></g>
-  <g class="node teal"><rect x="508" y="160" width="48" height="30" rx="5"/><text class="mid mono" x="532" y="175">t+4</text></g>
-  <g class="node blue"><rect x="628" y="160" width="48" height="30" rx="5"/><text class="mid mono" x="652" y="175">t+5</text></g>
-  <text class="mid small b" x="352" y="206">9,833 original anchors + 33,264 expanded interior positions = 43,097 training anchors</text>
-</svg>
-<svg viewBox="0 0 340 230">
-  <rect class="panel" x="0" y="0" width="340" height="230" rx="12"/>
-  <text class="small b ink" x="18" y="24">Visited anchors only (0 → 5)</text>
-  <path class="edge" d="M36 56 V42 H304 V56" marker-end="url(#arrow)"/>
-  <g class="node blue"><rect x="18" y="60" width="36" height="28" rx="4"/><text class="mid mono" x="36" y="74">0</text></g>
-  <g class="node"><rect x="71.6" y="60" width="36" height="28" rx="4"/><text class="mid mono mute" x="89.6" y="74">1</text></g>
-  <g class="node"><rect x="125.2" y="60" width="36" height="28" rx="4"/><text class="mid mono mute" x="143.2" y="74">2</text></g>
-  <g class="node"><rect x="178.8" y="60" width="36" height="28" rx="4"/><text class="mid mono mute" x="196.8" y="74">3</text></g>
-  <g class="node"><rect x="232.4" y="60" width="36" height="28" rx="4"/><text class="mid mono mute" x="250.4" y="74">4</text></g>
-  <g class="node blue"><rect x="286" y="60" width="36" height="28" rx="4"/><text class="mid mono" x="304" y="74">5</text></g>
-
-  <text class="small b ink" x="18" y="118">Full expansion (covers new landing at 4)</text>
-  <path class="edge" d="M36 150 V136 H250.4 V150" marker-end="url(#arrow)"/>
-  <g class="node blue"><rect x="18" y="154" width="36" height="28" rx="4"/><text class="mid mono" x="36" y="168">0</text></g>
-  <g class="node violet"><rect x="71.6" y="154" width="36" height="28" rx="4"/><text class="mid mono" x="89.6" y="168">1</text></g>
-  <g class="node violet"><rect x="125.2" y="154" width="36" height="28" rx="4"/><text class="mid mono" x="143.2" y="168">2</text></g>
-  <g class="node violet"><rect x="178.8" y="154" width="36" height="28" rx="4"/><text class="mid mono" x="196.8" y="168">3</text></g>
-  <g class="node teal"><rect x="232.4" y="154" width="36" height="28" rx="4"/><text class="mid mono" x="250.4" y="168">4</text></g>
-  <g class="node blue"><rect x="286" y="154" width="36" height="28" rx="4"/><text class="mid mono" x="304" y="168">5</text></g>
-  <text class="mid small b" x="170" y="206">9,833 + 33,264 = 43,097 training anchors</text>
-</svg>
-```
-
 I went back through Pi's replies. To start at position 6, for example, I reconstructed the drafter's key and value cache from the confirmed text up to that point. The continuation served only as the answer. Doing this at every position turned 9,833 starting points into 43,097.
 
 According to [Splash’s model notes](https://github.com/incoai/splash/blob/9b9c018a3c98277a1c245917b24a96858ec18f5a/docs/models.md#L49-L53), Inco AI fine-tuned RadixArk’s Qwen4 draft weights. I started from [Inco AI’s checkpoint](https://huggingface.co/incoai/Qwen4-35B-A3B-DFlash2/tree/c5a9152602aa9af9165e518f1df3aa09688217fe) and continued training on Pi sessions.
@@ -803,7 +571,7 @@ On an RTX A6000 I used LoRA to learn a low-rank update to the five draft layers,
 
 To isolate the fine-tuning I disabled all lookup and fixed the width at eight rows. I used 26 held-out replies about Python's `string` and `filecmp` modules.
 
-```data title="How many passes did Qwen need for 10,548 tokens?" bars="Target Passes" mark="Full anchors + prefix reward" note="26 held-out replies on Python's string and filecmp modules. All lookup and external banks disabled; fixed 8-row verification."
+```data title="How many passes did Qwen need for 10,548 tokens?" bars="Target Passes" mark="Full anchors + prefix reward" note="I disabled lookup and fixed the width at eight rows. Only the drafter changed."
 Training setup | Target Passes | Mean Advance (tok/step) | Pass Reduction
 Stock DFlash2 | 2444 | 4.32 | —
 Multi-turn Rank-64 | 2257 | 4.67 | -7.65%
@@ -811,7 +579,7 @@ Add live top-16 margin | 2207 | 4.78 | -9.70%
 Full anchors + prefix reward | 2154 | 4.90 | -11.87%
 ```
 
-For the same 10,548 tokens, Qwen ran 290 fewer times.
+For the same 10,548 tokens, Qwen went from 2,444 passes to 2,154. One kind of mistake was hard to fix with more practice.
 
 ## 5. Letting the drafter see the code Pi read earlier
 
@@ -830,7 +598,7 @@ Each time Qwen checks a draft, its sparse attention layers already score earlier
 
 After reserving the current position I had 2,047 slots. I kept the most recent 515 tokens, took the scores from the last accepted position of the previous pass and filled the other 1,532 slots with the best 383 blocks in chronological order.
 
-```sketch title="Saving 1,532 slots for earlier code" note="Block relevance scores come free from Qwen4's previous sparse-attention pass. The 16K draft KV ring archive occupies 80 MiB and repacks every 128 committed tokens."
+```sketch title="Saving 1,532 slots for earlier code" note="Each block holds four tokens. Retrieved blocks go in chronological order before the recent text."
 <svg viewBox="0 0 704 228">
   <rect class="panel" x="0" y="0" width="704" height="228" rx="12"/>
   <text class="caps" x="24" y="26">16K COMMITTED DRAFT KV ARCHIVE · SCORED BY TARGET SPARSE ATTENTION</text>
@@ -918,7 +686,7 @@ $$
 
 So I rotate the key by $(n'-n)\omega$ as I copy it. The value never went through RoPE, so I copy it as is. I don't have to run those ten thousand earlier tokens through the network again.
 
-```sketch title="Rotate the key again and copy the value" note="Purple marks the archived Key with old phase nω, rotated in a Metal kernel to contiguous virtual slot phase n'ω (green). Values carry no rotation and copy directly; target KV and the 16K archive remain untouched."
+```sketch title="Rotate the key again and copy the value" note="The cached content stays the same. Only the position encoded in the key changes."
 <svg viewBox="0 0 704 226">
   <rect class="panel" x="0" y="0" width="704" height="226" rx="12"/>
   <circle cx="164" cy="113" r="74" stroke="var(--edge)" stroke-dasharray="3 4" fill="none"/>
@@ -984,261 +752,139 @@ I kept exactly the same 383 blocks and changed only the rotation. Accepted token
 
 Rotating 383 randomly chosen blocks gave 0.78% fewer accepted tokens than the recent window.
 
-```echarts title="The same blocks yielded 665 more tokens after rotation" note="Fixed fine-tuned draft weights across 22 held-out multi-turn requests (filedetail and templatego, context lengths 4.3K–17.1K). Bars report percentage change in retained tokens relative to the contiguous recent-2,047 baseline across raw (unshifted), random (+ RoPE shift), and virtual (attention-selected + RoPE shift)." height="330"
-{
-  "tooltip": {"trigger": "axis", "valueFormatter": "{value}%"},
-  "legend": {},
-  "grid": {"top": 66, "bottom": 42, "left": 30, "right": 16},
-  "xAxis": {
-    "type": "category",
-    "axisLabel": {"interval": 0},
-    "data": ["4–8K\n(678)", "8–16K\n(374)", "16K+\n(146)", "All\n(1,198)"]
-  },
-  "yAxis": {
-    "type": "value",
-    "min": -15,
-    "max": 11,
-    "axisLabel": {"formatter": "{value}%"}
-  },
-  "series": [
-    {
-      "name": "Retrieve only",
-      "type": "bar",
-      "itemStyle": {"color": "var(--stone)"},
-      "label": {"show": true, "position": "bottom", "formatter": "{c}%"},
-      "data": [-11.87, -7.28, -7.13, -9.93]
-    },
-    {
-      "name": "Random + RoPE",
-      "type": "bar",
-      "itemStyle": {"color": "var(--blue)"},
-      "data": [-1.12, 0.19, -1.78, -0.78]
-    },
-    {
-      "name": "Retrieve + RoPE",
-      "type": "bar",
-      "itemStyle": {"color": "var(--clay)"},
-      "label": {"show": true, "position": "top", "formatter": "+{c}%"},
-      "data": [1.26, 8.06, 3.76, 3.66]
-    }
-  ]
-}
-```
+## 6. How long does that same edit take now?
 
-## 6. How much faster did it get?
+I gave Splash and EnvDraft the original request to extract the test setup. Both produced the same 793 tokens, byte for byte.
 
-I packaged the Splash changes as [EnvDraft](https://github.com/mizorewww/envdraft). On a code edit the CPU prepares text it can copy from files. A small model called DFlash2 can also propose a continuation. At each step the engine picks a draft and asks Qwen to check its tokens together.
+I instrumented each step to see where the time went. A step actually got slower, from 23.68 milliseconds in Splash to 31.25 in EnvDraft. But Qwen only needed 68 passes instead of 149. In 28 of them it used a draft prepared on the CPU.
 
-```sketch title="How EnvDraft handles an edit" note="Orange nodes run asynchronously on CPU during prefill; blue and purple nodes manage the 5-layer GPU neural drafter and RoPE virtual KV window; green nodes run the frozen 4-bit Qwen4-35B-A3B verifier, checking every proposed token before commit."
-<svg viewBox="0 0 704 298">
-  <rect class="panel" x="0" y="0" width="224" height="298" rx="12"/>
-  <text class="caps" x="18" y="24">CPU · ENVIRONMENT BANK</text>
-  <g class="node orange"><rect x="18" y="40" width="188" height="44" rx="6"/><text class="mid b" x="112" y="55">Split and escape code</text><text class="mid small" x="112" y="73">Pre-serialized oldText &amp; shell spans</text></g>
-  <g class="node orange"><rect x="18" y="94" width="188" height="44" rx="6"/><text class="mid b" x="112" y="109">TS experiment</text><text class="mid small" x="112" y="127">Scope-aware renames</text></g>
-  <g class="node plain"><rect x="18" y="148" width="188" height="38" rx="6"/><text class="mid b" x="112" y="167">Suffix &amp; Cross-Turn Retrieval</text></g>
-  <path class="edge" d="M112 186 V206" marker-end="url(#arrow)"/>
-  <g class="node violet"><rect x="18" y="210" width="188" height="66" rx="6"/><text class="mid b" x="112" y="229">Pick a draft with a tree</text><text class="mid small" x="112" y="248">Depth · votes · feedback</text><text class="mid small" x="112" y="264">Zero prompt tokens added</text></g>
-
-  <rect class="panel" x="240" y="0" width="224" height="298" rx="12"/>
-  <text class="caps" x="258" y="24">GPU · NEURAL &amp; VIRTUAL KV</text>
-  <g class="node violet"><rect x="258" y="40" width="188" height="52" rx="6"/><text class="mid b" x="352" y="57">16K Archive + RoPE Shift</text><tex class="mid small" x="352" y="78">\tilde{k}_{n'} = R_{(n'-n)\omega}\tilde{k}_n</tex></g>
-  <path class="edge" d="M352 92 V110" marker-end="url(#arrow)"/>
-  <g class="node blue"><rect x="258" y="114" width="188" height="62" rx="6"/><text class="mid b" x="352" y="132">DFlash2 (5-Block Drafter)</text><text class="mid small" x="352" y="150">Rank-64 LoRA · Prefix reward loss</text><text class="mid small" x="352" y="166">7 slots · 16×16 edge tables</text></g>
-  <path class="edge" d="M206 243 H254" marker-end="url(#arrow)"/>
-  <path class="edge" d="M352 176 V206" marker-end="url(#arrow)"/>
-  <g class="node plain"><rect x="258" y="210" width="188" height="66" rx="6"/><text class="mid b" x="352" y="229">Dynamic Width Gate</text><text class="mid small" x="352" y="248">Fresh code → 8-row neural tree</text><text class="mid small" x="352" y="264">64-token match → 32 rows</text></g>
-
-  <rect class="panel" x="480" y="0" width="224" height="298" rx="12"/>
-  <text class="caps" x="498" y="24">METAL · TARGET VERIFIER</text>
-  <g class="node teal"><rect x="498" y="40" width="188" height="72" rx="6"/><text class="mid b" x="592" y="58">Qwen4-35B-A3B (4-bit)</text><text class="mid small" x="592" y="77">Verifier (8 / 16 / 32 rows)</text><text class="mid small" x="592" y="95">Heavy-first MoE · 5.27 KiB</text></g>
-  <path class="edge" d="M446 243 H466 V76 H494" marker-end="url(#arrow)"/>
-  <path class="edge" d="M592 112 V134" marker-end="url(#arrow)"/>
-  <g class="node plain"><rect x="498" y="138" width="188" height="58" rx="6"/><text class="mid b" x="592" y="156">Commit &amp; State Rollback</text><tex class="mid small" x="592" y="178">S_r = (f_r \circ \cdots \circ f_1)(S_0)</tex></g>
-  <path class="edge" d="M592 196 V218" marker-end="url(#arrow)"/>
-  <g class="node clay"><rect x="498" y="222" width="188" height="42" rx="21"/><text class="mid b" x="592" y="243">Emit L = 1 + A exact tokens</text></g>
-  <path class="edge dash" d="M592 264 V286 H232 V66 H254" marker-end="url(#arrow)"/>
-</svg>
-<svg viewBox="0 0 340 554">
-  <rect class="panel" x="0" y="0" width="340" height="170" rx="12"/>
-  <text class="caps" x="16" y="24">1 · CPU ENVIRONMENT BANK</text>
-  <g class="node orange"><rect x="16" y="38" width="148" height="46" rx="6"/><text class="mid b" x="90" y="54">Split and escape</text><text class="mid small" x="90" y="72">oldText &amp; shell spans</text></g>
-  <g class="node orange"><rect x="176" y="38" width="148" height="46" rx="6"/><text class="mid b" x="250" y="54">TS experiment</text><text class="mid small" x="250" y="72">Scope symbol rename</text></g>
-  <path class="edge" d="M90 84 V102 H170 V108" marker-end="url(#arrow)"/>
-  <path class="edge" d="M250 84 V102 H170" />
-  <g class="node violet"><rect x="16" y="112" width="308" height="42" rx="6"/><text class="mid b" x="170" y="127">Choose a draft with a decision tree</text><text class="mid small" x="170" y="144">Built during prefill · zero prompt overhead</text></g>
-
-  <rect class="panel" x="0" y="184" width="340" height="176" rx="12"/>
-  <text class="caps" x="16" y="208">2 · GPU DRAFTER &amp; WIDTH GATE</text>
-  <g class="node violet"><rect x="16" y="222" width="308" height="42" rx="6"/><text class="mid b" x="170" y="237">16K Block Retrieval + In-Place RoPE Shift</text><tex class="mid small" x="170" y="254">\tilde{k}_{n'} = R_{(n'-n)\omega}\tilde{k}_n</tex></g>
-  <path class="edge" d="M170 264 V276" marker-end="url(#arrow)"/>
-  <g class="node blue"><rect x="16" y="280" width="148" height="62" rx="6"/><text class="mid b" x="90" y="300">DFlash2</text><text class="mid small" x="90" y="318">Prefix reward LoRA</text><text class="mid small" x="90" y="333">8-row neural tree</text></g>
-  <g class="node plain"><rect x="176" y="280" width="148" height="62" rx="6"/><text class="mid b" x="250" y="300">Width Gate</text><text class="mid small" x="250" y="318">64-tok confirmed match</text><text class="mid small" x="250" y="333">16 / 32-row burst</text></g>
-
-  <rect class="panel" x="0" y="374" width="340" height="180" rx="12"/>
-  <text class="caps" x="16" y="398">3 · METAL TARGET VERIFIER</text>
-  <g class="node teal"><rect x="16" y="412" width="308" height="48" rx="6"/><text class="mid b" x="170" y="429">Qwen4-35B-A3B · Verifier</text><text class="mid small" x="170" y="447">GdnTape state rollback · 5.27 KiB lean MoE stage</text></g>
-  <path class="edge" d="M170 460 V476" marker-end="url(#arrow)"/>
-  <g class="node clay"><rect x="16" y="480" width="308" height="36" rx="18"/><text class="mid b" x="170" y="498">Commit L = 1 + A exact tokens &amp; update KV</text></g>
-  <text class="mid small mute" x="170" y="536">Target weights and output distribution remain untouched</text>
-</svg>
-```
-
-### Replaying the same edit in both engines
-
-I took a request from Pi's logs to extract the setup code in a Python test into a helper function. I gave stock Splash and EnvDraft the same input and let each generate the original and replacement text. Both wrote exactly the same 793 tokens.
-
-I timed each draft verification. Stock Splash averaged 23.68 milliseconds per pass. My version took 31.25.
-
-The wider passes cut the call count from 149 to 68. In 28 of those 68 I used a draft the CPU had prepared.
-
-```sketch title="Qwen checked 645 fewer guesses across two replays" note="Summed across two rotated replays. Gray includes unvisited tree branches and post-mismatch tokens."
-<svg viewBox="0 0 704 196">
-  <rect class="panel" x="0" y="0" width="704" height="196" rx="12"/>
-  <text class="small b ink" x="28" y="28">Stock Splash (149 steps/run · 23.68 ms/step)</text>
-  <text class="end mono small mute" x="676" y="28">2,589 proposed</text>
-  <g class="node teal"><rect x="28" y="42" width="320" height="34" rx="5"/><text class="mid mono b" x="188" y="59">1,288 accepted (49.7%)</text></g>
-  <g class="node"><rect x="352" y="42" width="324" height="34" rx="5"/><text class="mid mono mute" x="514" y="59">1,301 unused</text></g>
-
-  <text class="small b ink" x="28" y="112">EnvDraft (68 steps/run · 31.25 ms/step)</text>
-  <text class="end mono small" x="676" y="112" fill="var(--teal-ink)">1,944 proposed (-645 checked)</text>
-  <g class="node teal"><rect x="28" y="126" width="361" height="34" rx="5"/><text class="mid mono b" x="208.5" y="143">1,450 accepted (74.6%)</text></g>
-  <g class="node"><rect x="393" y="126" width="123" height="34" rx="5"/><text class="mid mono mute" x="454.5" y="143">494 unused</text></g>
-</svg>
-<svg viewBox="0 0 340 202">
-  <rect class="panel" x="0" y="0" width="340" height="202" rx="12"/>
-  <text class="small b ink" x="18" y="26">Splash (149 steps)</text>
-  <text class="end mono small mute" x="322" y="26">2,589 prop.</text>
-  <g class="node teal"><rect x="18" y="40" width="149" height="32" rx="5"/><text class="mid mono b" x="92.5" y="56">1,288 kept</text></g>
-  <g class="node"><rect x="171" y="40" width="151" height="32" rx="5"/><text class="mid mono mute" x="246.5" y="56">1,301 drop</text></g>
-
-  <text class="small b ink" x="18" y="112">EnvDraft (68 steps)</text>
-  <text class="end mono small" x="322" y="112" fill="var(--teal-ink)">1,944 prop.</text>
-  <g class="node teal"><rect x="18" y="126" width="168" height="32" rx="5"/><text class="mid mono b" x="102" y="142">1,450 kept</text></g>
-  <g class="node"><rect x="190" y="126" width="58" height="32" rx="5"/><text class="mid mono mute" x="219" y="142">494</text></g>
-</svg>
-```
-
-The figure combines two runs. Here's one run on its own. Qwen contributes one token on every pass. The rest come from accepted guesses.
-
-$$
-\begin{aligned}
-\text{Splash}:\quad 793 &= \underbrace{644}_{\text{accepted draft}} + \underbrace{149}_{\text{target passes}} \\
-\text{EnvDraft}:\quad 793 &= \underbrace{725}_{\text{accepted draft}} + \underbrace{68}_{\text{target passes}}
-\end{aligned}
-$$
-
-For the same reply, 81 extra matches saved 81 calls to Qwen. Multiplying the pass counts by the times per pass gives a 1.66× speedup in these instrumented runs.
-
-$$
-\frac{\mathrm{TPS}_{\mathrm{EnvDraft}}}{\mathrm{TPS}_{\mathrm{Splash}}} = \underbrace{\frac{149}{68}}_{\text{pass ratio } 2.19\times} \times \underbrace{\frac{23.68\;\mathrm{ms}}{31.25\;\mathrm{ms}}}_{\text{step latency ratio } 0.76\times} \approx 1.66\times
-$$
-
-I took the timers out and ran four more times, alternating the order. The two outputs matched byte for byte. The edit went from **3.68 seconds to 2.10 seconds**, or 215.23 to 378.17 tok/s.
-
-The animation compares three ways of running the edit at their average speeds. At 2.10 seconds EnvDraft has just finished. Drag the slider to lower the chance of each guess matching and see when checking 32 rows stops paying off.
-
-```widget src="../../widgets/envdraft/verify.js" title="How far did each engine get in 2.10 seconds?" note="The animation uses the mean v1.0.0 replay rates for Splash and EnvDraft, step counts from the instrumented replay, and the 84.91 tok/s Terminal-Bench rate for the projected AR lane. The curves use measured 8-, 16-, and 32-row latencies."
+```widget src="../../widgets/envdraft/verify.js" title="How far did each engine get in 2.10 seconds?" note="Playback uses average speeds. The one-token baseline is estimated at 85 tokens/s. The other two use replays of this edit."
 ../../images/envdraft/w-verify-en.png | Static image: Progress comparison at 2.10 s between 1-row autoregressive decoding (85 tok/s), stock Splash (215 tok/s, 149 passes), and EnvDraft (378 tok/s, 68 passes), paired with predicted throughput curves across hit rates for 8, 16, and 32 rows
 ../../images/envdraft/w-verify-en-n.png | Mobile version of the static figure
 ```
 
-### Giving Pi the keyboard
+I removed the timers and repeated the replay four times, alternating the order. Stock Splash took **3.68 seconds** to write the `edit` call. EnvDraft took **2.10 seconds**. On my M3 Max that took this edit from **215 to 378 tokens/s**.
 
-A fixed request tells me how fast the model can write one reply. To see whether Pi can finish a task, I let it read the files, choose what to edit, run commands and respond to errors on its own.
+## Appendix: Running it locally
 
-I picked three changes I'd made in repositories I maintain, rolled the code back and gave stock Pi 1.11.0 a go at each one.
+[EnvDraft](https://github.com/mizorewww/envdraft) includes the patches, draft weight delta, replay and sanitized timings. Python 3 is enough to read the results without downloading a model.
 
-- `extract` asked Pi to pull common setup code out of two tests into a helper.
-- `exit` had to return a nonzero exit code on a benchmark failure and still keep the failed row in the CSV.
-- `single` asked Pi to add a single-configuration mode to a benchmark tool while keeping comparisons working. For example, `--modes swe` runs one configuration and `--modes stock swe fusion` runs three.
+```sh
+git clone -b v1.0.0 --depth 1 https://github.com/mizorewww/envdraft.git
+cd envdraft
+./envdraft report
+```
 
-Each task got 65 seconds in a single-core Linux container with 2 GB of memory. I ran hidden tests after Pi exited. I restarted the server and rotated the order of the three tasks each round.
+To run on an Apple Silicon Mac you'll need macOS 26.4 or later, Xcode with the Metal 4 toolchain and `uv`. The first run builds both engines and downloads about 34 GB of weights and deltas.
 
-```echarts title="Decode rates across three rounds of Pi tasks (tok/s)" note="One at a time and stock Splash edit runs are same-machine baselines; EnvDraft results show pooled net decode tok/s across three consecutive fresh-server bare Pi rounds (subtracting 1 prefill token per assistant turn, excluding tool runtime)." height="335"
+```sh
+# Run two reversed ABBA pairs comparing stock Splash and EnvDraft on the exact same edit
+./envdraft replay
+
+# Serve local OpenAI Chat Completions on http://127.0.0.1:18382/v1 (model: qwen4)
+./envdraft serve
+```
+
+I also sent Splash three PRs covering [divergence after restoring a prefix snapshot](https://github.com/incoai/splash/pull/1588), [sampling tests across verification blocks](https://github.com/incoai/splash/pull/1589) and [a benchmark for a complete file edit](https://github.com/incoai/splash/pull/1590).
+
+## Appendix: The gradient of the prefix reward
+
+DFlash2[@dflash2] keeps 16 candidates per position and scores all $16\times16$ pairs at adjacent positions. Given previous token $a$, token $b$ gets its own score $U_i(b)$ plus a score for the pair.
+
+$$
+S_i(a, b) = U_i(b) + \bigl\langle A_a \odot g(h_i),\; B_b \bigr\rangle
+$$
+
+$A_a$ and $B_b$ are the two token embeddings. The gate $g(h_i)$ lets the context influence the pairing. Once the previous position picks `raise`, I can look up the corresponding score for `ValueError`.
+
+With the correct previous token fixed, let $y_i$ be the correct current token. Its margin over the highest-scoring alternative is
+
+$$
+m_i = S_i(y_i) - \max_{v \ne y_i} S_i(v)
+$$
+
+Take the derivative with respect to margin $i$. The first $i-1$ terms don't contain $s_i$. Every term after that does.
+
+$$
+\frac{\partial R_{\mathrm{prefix}}}{\partial m_i} = \sum_{j=i}^{7} \left(\prod_{r \ne i}^{j} s_r\right) \frac{\partial s_i}{\partial m_i} = \frac{1 - s_i}{\tau} \sum_{j=i}^{7} \prod_{r=1}^{j} s_r
+$$
+
+Suppose every position is tied, so $s_i=1/2$. Set the last gradient to one and each position gets $2^{8-i}-1$.
+
+**127, 63, 31, 15, 7, 3, 1.**
+
+The first score appears in all seven products, the last in just one. At a tie, that gives the first position 127 times the gradient of the last.
+
+```plot title="How match rates and position affect the reward" note="Compare the expected tokens per step with the influence of each margin on the reward."
 {
-  "tooltip": {"trigger": "axis", "valueFormatter": "{value} tok/s"},
-  "grid": {"left": 8, "right": 45, "top": 28, "bottom": 12},
-  "xAxis": {
-    "type": "value",
-    "max": 400,
-    "interval": 100
-  },
-  "yAxis": {
-    "type": "category",
-    "inverse": true,
-    "axisLabel": {"interval": 0, "fontSize": 11},
-    "data": ["One at a time", "Stock Splash", "Round 1", "Round 2", "Round 3", "Pooled"]
-  },
-  "series": [
+  "cols": 2,
+  "legend": [
+    {"label": "32-row verify (k=31)", "color": "var(--clay)", "shape": "line"},
+    {"label": "16-row verify (k=15)", "color": "var(--blue)", "shape": "line"},
+    {"label": "8-row verify (k=7)", "color": "var(--teal)", "shape": "line"}
+  ],
+  "panels": [
     {
-      "type": "bar",
-      "label": {"show": true, "position": "right", "formatter": "{c}", "color": "var(--ink)"},
-      "markLine": {
-        "silent": true,
-        "z": 0,
-        "symbol": "none",
-        "lineStyle": {"color": "var(--muted)", "type": "dashed", "width": 1},
-        "label": {"position": "start", "formatter": "340", "color": "var(--muted)", "textBorderColor": "transparent"},
-        "data": [{"xAxis": 340}]
-      },
-      "data": [
-        {"value": 84.9, "itemStyle": {"color": "var(--stone)"}},
-        {"value": 215.2, "itemStyle": {"color": "var(--stone)"}},
-        {"value": 363.5, "itemStyle": {"color": "var(--teal)"}},
-        {"value": 343.0, "itemStyle": {"color": "var(--teal)"}},
-        {"value": 349.2, "itemStyle": {"color": "var(--teal)"}},
-        {"value": 352.0, "itemStyle": {"color": "var(--clay)"}}
+      "title": "Expected advance $\\mathbb{E}[L]$ vs. hit rate $\\alpha$",
+      "height": 265,
+      "narrowHeight": 230,
+      "x": {"domain": [0.5, 1.0], "tickFormat": ".0%", "label": "Hit rate α"},
+      "y": {"domain": [0, 33], "label": "Tokens per step"},
+      "grid": true,
+      "marks": [
+        {"mark": "line", "data": [
+          {"a": 0.50, "l": 2.00}, {"a": 0.55, "l": 2.22}, {"a": 0.60, "l": 2.50}, {"a": 0.65, "l": 2.86},
+          {"a": 0.70, "l": 3.33}, {"a": 0.75, "l": 4.00}, {"a": 0.80, "l": 4.99}, {"a": 0.85, "l": 6.62},
+          {"a": 0.90, "l": 9.69}, {"a": 0.93, "l": 13.02}, {"a": 0.96, "l": 19.23}, {"a": 0.98, "l": 25.33}, {"a": 1.00, "l": 32.00}
+        ], "x": "a", "y": "l", "stroke": "var(--clay)", "strokeWidth": 2.2},
+        {"mark": "line", "data": [
+          {"a": 0.50, "l": 2.00}, {"a": 0.55, "l": 2.22}, {"a": 0.60, "l": 2.50}, {"a": 0.65, "l": 2.85},
+          {"a": 0.70, "l": 3.32}, {"a": 0.75, "l": 3.96}, {"a": 0.80, "l": 4.86}, {"a": 0.85, "l": 6.17},
+          {"a": 0.90, "l": 8.15}, {"a": 0.93, "l": 9.81}, {"a": 0.96, "l": 12.00}, {"a": 0.98, "l": 13.79}, {"a": 1.00, "l": 16.00}
+        ], "x": "a", "y": "l", "stroke": "var(--blue)", "strokeWidth": 2},
+        {"mark": "line", "data": [
+          {"a": 0.50, "l": 1.99}, {"a": 0.55, "l": 2.20}, {"a": 0.60, "l": 2.46}, {"a": 0.65, "l": 2.77},
+          {"a": 0.70, "l": 3.14}, {"a": 0.75, "l": 3.60}, {"a": 0.80, "l": 4.16}, {"a": 0.85, "l": 4.85},
+          {"a": 0.90, "l": 5.70}, {"a": 0.95, "l": 6.73}, {"a": 1.00, "l": 8.00}
+        ], "x": "a", "y": "l", "stroke": "var(--teal)", "strokeWidth": 2.2},
+        {"mark": "dot", "data": [
+          {"a": 0.80, "l": 4.16}, {"a": 0.90, "l": 5.70}
+        ], "x": "a", "y": "l", "fill": "var(--teal)", "r": 4, "tip": ["a", "l"]},
+        {"mark": "text", "data": [
+          {"a": 0.80, "l": 4.16, "t": "80% → 4.16"}
+        ], "x": "a", "y": "l", "text": "t", "dx": -18, "dy": -12, "fill": "var(--ink)"},
+        {"mark": "text", "data": [
+          {"a": 0.90, "l": 5.70, "t": "90% → 5.70 (+37%)"}
+        ], "x": "a", "y": "l", "text": "t", "dx": -6, "dy": 15, "fill": "var(--ink)"}
+      ]
+    },
+    {
+      "title": "Natural gradient ratio of $R_{\\mathrm{prefix}}$ by slot",
+      "height": 265,
+      "narrowHeight": 230,
+      "x": {"label": "Draft slot i", "domain": ["1", "2", "3", "4", "5", "6", "7"]},
+      "y": {"domain": [0, 142], "label": "Relative gradient (slot 7 = 1)"},
+      "grid": true,
+      "marks": [
+        {"mark": "barY", "data": [
+          {"i": "1", "g": 127}, {"i": "2", "g": 63}, {"i": "3", "g": 31},
+          {"i": "4", "g": 15}, {"i": "5", "g": 7}, {"i": "6", "g": 3}, {"i": "7", "g": 1}
+        ], "x": "i", "y": "g", "fill": "var(--clay)", "tip": ["i", "g"]},
+        {"mark": "text", "data": [
+          {"i": "1", "g": 127, "t": "127"}, {"i": "2", "g": 63, "t": "63"}, {"i": "3", "g": 31, "t": "31"},
+          {"i": "4", "g": 15, "t": "15"}, {"i": "5", "g": 7, "t": "7"}, {"i": "6", "g": 3, "t": "3"}, {"i": "7", "g": 1, "t": "1"}
+        ], "x": "i", "y": "g", "text": "t", "dy": -8, "fill": "var(--ink)"}
       ]
     }
   ]
 }
 ```
 
-Across three rounds I got 116 replies. Leaving out the first token of each reply, which comes from prefill, I had 37,050 tokens in 105.245 seconds of decoding. That's **352.04 tok/s**.
+I subtract the reward from the three loss terms to get the objective I minimize.
 
-It excludes reading the prompt, waiting for commands and running tests.
-
-```data title="Three attempts per task. Which was fastest?" bars="Decode tok/s" mark="single (single-config mode)" note="Functional pass rates come from hidden post-exit tests. Pooling only the six passing runs (8,712 tokens / 32.40 s) yields 268.92 tok/s."
-Maintenance Task | Net Tokens | Mean Advance (tok/step) | Decode tok/s | Hidden Tests
-extract (helper extraction) | 6084 | 6.05 | 283.99 | 3 / 3 pass
-exit (keep row & exit code) | 2628 | 4.68 | 239.49 | 3 / 3 pass
-single (single-config mode) | 28338 | 9.79 | 389.00 | 0 / 3 pass
-```
-
-### The fastest task
-
-The task that added single-configuration runs to the benchmark tool (`single`) came in at nearly 390 tok/s. It failed the hidden tests all three times.
-
-In a development run Qwen wrote two 42-line Python scripts to test both ways of using the tool. Turn 18 tested one configuration. Turn 19 tested three.
-
-I diffed the scripts. Only lines 38 and 40 changed.
-
-The arguments only changed on line 38. While copying the first 37 lines Qwen made 13 consecutive passes of 32 tokens each, hitting 641.5 tok/s over that stretch.
-
-```trace title="Line 27 in both test scripts" note="Selected lines 27 and 38–40 from turns 18–19 of a development single-config run and the grading error."
-cmd | python3 - <<'EOF'
-  # Lines 1–26: set up temporary directory and synthetic timing fixture
-  "timing": {"predicted_n": 10, "predicted_ms": 100.0, "first_token_ms": 20.0},
-  # …
-  sys.argv = ['fusion_terminal.py', '--id', 'abc', '--save', '/tmp/x.csv', '--modes', 'swe']
-  ft.main()
-  print("single-mode run completed")
-  EOF
-note | Turn 18: Qwen4 writes a 42-line test; line 27 includes "first_token_ms": 20.0
-out | single-mode run completed
-cmd | python3 - <<'EOF'
-  # Lines 1–37 are character-for-character identical (including line 27)
-  sys.argv = ['fusion_terminal.py', '--id', 'abc', '--save', '/tmp/x.csv', '--modes', 'stock', 'swe', 'fusion']
-  ft.main()
-  print("multi-mode run completed")
-  EOF
-note | Turn 19: 37 identical lines trigger 13 consecutive 32-row hits (641.5 tok/s local burst)
-out | multi-mode run completed
-error | KeyError: 'first_token_ms'
-note | One hidden test record omits first_token_ms; unguarded dict indexing raises KeyError
-```
-
-Both scripts made up a timing record. On line 27, `"first_token_ms": 20.0` means the first token arrived after 20 milliseconds. That field is optional, but both scripts supplied it. A hidden test passed a record without it. Looking up the missing key directly raised `KeyError`.
+$$
+\mathcal{L} = 0.25\,\mathcal{L}_{\mathrm{vocab}} + 0.65\,\mathcal{L}_{\mathrm{edge}} + 0.10\,\mathcal{L}_{\mathrm{top16}} - 0.25\,R_{\mathrm{prefix}}
+$$
 
 ## Appendix: A few Metal kernel changes
 
@@ -1302,31 +948,7 @@ With $U(8)=28.23$ that's about 9.85 operations per byte. One row gets 4. Eight d
 
 **Leave less space for the down projection.** Each expert multiplies its intermediate output by a matrix to return to the model dimension. For this step, GPU threads executing the same instruction work together in SIMD groups. I replaced two $32\times32$ weight tiles per SIMD group with one $32\times32$ weight tile and an $8\times32$ input tile. Compiled threadgroup memory fell from 8,464 to 5,392 bytes. All 4,718,592 outputs across 16 tests matched byte for byte.
 
-On its own that last change was within the noise of the fixed eight-row benchmark. Across three full Pi rounds throughput went from 326.72 to 352.04 tok/s. Pi can take different paths on different runs, so I can't credit that whole difference to one kernel.
-
-## Appendix: Running it locally
-
-[EnvDraft](https://github.com/mizorewww/envdraft) includes the patches, draft weight delta, replay and sanitized timings. Python 3 is enough to read the results without downloading a model.
-
-```sh
-git clone -b v1.0.0 --depth 1 https://github.com/mizorewww/envdraft.git
-cd envdraft
-./envdraft report
-```
-
-To run on an Apple Silicon Mac you'll need macOS 26.4 or later, Xcode with the Metal 4 toolchain and `uv`. The first run builds both engines and downloads about 34 GB of weights and deltas.
-
-```sh
-# Run two reversed ABBA pairs comparing stock Splash and EnvDraft on the exact same edit
-./envdraft replay
-
-# Serve local OpenAI Chat Completions on http://127.0.0.1:18382/v1 (model: qwen4)
-./envdraft serve
-```
-
-With Docker and npm installed, `./envdraft benchmark` runs the three tasks. Use `./envdraft replay` to compare speeds on identical output.
-
-I also sent Splash three PRs covering [divergence after restoring a prefix snapshot](https://github.com/incoai/splash/pull/1588), [sampling tests across verification blocks](https://github.com/incoai/splash/pull/1589) and [a benchmark for a complete file edit](https://github.com/incoai/splash/pull/1590).
+In isolation, the speed difference for the last change was within the noise on eight-row passes.
 
 ## References
 

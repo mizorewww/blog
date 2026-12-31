@@ -3,7 +3,7 @@ title: "在 M3 Max 上让 Qwen4 跑到 350 tok/s"
 subtitle: "多算胜，少算不胜"
 subtitle_source: "孙武《孙子兵法·始计篇》"
 subtitle_url: "https://zh.wikisource.org/zh-hans/%E5%AD%AB%E5%AD%90%E5%85%B5%E6%B3%95#%E5%A7%8B%E8%A8%88%E7%AC%AC%E4%B8%80"
-description: "在 Splash 的基础上改了改投机解码，让 Qwen4 在 M3 Max 上跑 SWE 任务时达到 350 tok/s 左右。"
+description: "回放同一条代码编辑请求，Qwen4 在我的 M3 Max 上从 215 跑到了 378 tok/s。最先要解决的是，模型刚读过的代码，怎么转眼就找不到了？"
 date: 2026-12-30
 tag: "技术"
 tags:
@@ -14,27 +14,49 @@ tags:
   - "agent"
 ---
 
-最近想看看自己的 M3 Max 跑 Qwen4 到底能有多快。
+我想让 Qwen4 在我的 M3 Max 上改代码时再快一点。
 
-在 Splash 的基础上改了改投机解码，最后在 SWE 相关的任务上跑到了 350 tok/s 左右。
+我用的是 Inco AI 的推理引擎 [Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a)[@splash]，在 128 GB 统一内存里跑 4-bit 的 [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit)。让 Qwen 一个 token 一个 token 地往外写，每秒大概能写 85 个。用上 Splash 自带的加速，有些改代码的请求已经能跑到两百多。
 
-## 一、投机解码
+## 一、改一行代码，要写多少遍？
 
-假设要补全一行 Python，Qwen 已经写到了 `return`，接下来要写 `a + b`。为了方便，先把 `a`、`+`、`b` 各算作一个 token。
+我去翻了翻 Terminal-Bench 的 trace。把编程助手发给模型的请求和模型的回复放在一起看，发现回复里有不少代码，往上翻几屏就能找到原文。
+
+拿我平时用的终端编程助手 [Pi](https://pi.dev/) 来说。假设要给一个 Python 函数加上类型标注，模型得这样调用 `edit`。
+
+```json
+{
+  "path": "example.py",
+  "oldText": "def add(a, b):\n    return a + b",
+  "newText": "def add(a: int, b: int) -> int:\n    return a + b"
+}
+```
+
+Pi 会在 `path` 指定的文件里找到 `oldText`，然后把它替换成 `newText`。
+
+改动全在函数签名里，`return a + b` 却写了两遍。算上 Pi 刚才用 `read` 读进来的那一遍，这行代码已经出现三次了。
+
+我从 Pi 的记录里挑了一条长些的请求。Qwen 要把测试里准备环境的代码抽成一个函数。整条工具调用有 793 个 token，光是用来定位的 `oldText` 就有 341 个。Pi 得靠这段文字找到要改的地方，解开 JSON 转义后，连缩进都得跟文件里的一样。
+
+既然原文就在手边，能不能先替 Qwen 填好，让它一口气看完？
+
+### 把原文当草稿
+
+我知道文件里有什么，却不知道 Qwen 打算改哪几行。要是抄错了呢？
+
+就拿上面那行加法来说。Qwen 已经写到了 `return`，接下来要写 `a + b`。为了方便，先把 `a`、`+`、`b` 各算作一个 token。
 
 平时 Qwen 得跑三次。先写出 `a`，读到 `return a` 才写出 `+`，再读到 `return a +`，写出 `b`。
 
-如果有个小模型先猜了一版 `a + c` 呢？
+假如我从文件里找来一段很像的代码，接在 `return` 后面的是 `a + c`，最后一个猜错了。
 
 Qwen 可以一次检查三个位置。前两个猜对了，第三个位置 Qwen 自己选的是 `b`，那就留下 `a +`，接上 `b`。同样写出 `a + b`，这次 Qwen 只跑了一遍。
 
-这就是投机解码（speculative decoding）。花一点时间打草稿，换大模型少跑几遍。要是第一个就猜错了，这一轮只写出大模型自己选的那个 token，打草稿的时间就白花了。
+这就是**投机解码**（speculative decoding）。只要从头连续猜对几个，Qwen 跑一遍就能多写几个。猜错的地方由 Qwen 自己接着写，所以我可以放心拿一段可能不对的代码来试。
 
-### 为什么能一次检查三个位置？
+这里有个细节。明明要检查三个位置，送进 Qwen 的却有四行。第一行是已经写好的 `return`，后面三行才是草稿 `a + c`。每一行都在预测下一个 token。图里的 $x_t$ 代表刚写好的 `return`。
 
-把已经写好的 `return` 和草稿 `a + c` 一起送给 Qwen。输入矩阵里每个 token 占一行，每行都预测下一个 token。图里的 $x_t$ 代表刚写好的 `return`。
-
-```sketch title="猜错第三个，为什么还能写出三个？" note="蓝色为每行在因果掩码下能看见的输入前缀；青色为猜中保留的词；砖红色为首个分歧处的目标模型纠错词；最后一行因读过错误草稿 c 而作废。"
+```sketch title="猜错第三个，为什么还能写出三个？" note="逐行看，每一行只能用左边已经出现的内容来猜下一个 token。"
 <svg viewBox="0 0 704 252">
   <rect class="panel" x="0" y="0" width="704" height="252" rx="12"/>
   <text class="caps" x="24" y="28">送入行</text>
@@ -129,56 +151,15 @@ Qwen 可以一次检查三个位置。前两个猜对了，第三个位置 Qwen 
 
 第三行要预测加号后面的 token。虽然输入里已经有 `c`，因果掩码只允许这一行看到 `return a +`。所以它给出的 `b`，和 Qwen 自己一步步写到这里选的一样。第四行已经看过错误的 `c`，它的预测就得丢掉。如果三个全猜对，第四行还能多给我们一个 token。
 
-一次验三行也要比只算一行多做些运算，但几行可以共用读进来的权重。只要打草稿加上验证的时间比逐个生成短，就能省下时间。
+我这里用贪心解码，每次都选分数最高的 token，比较两个 token 是否相同就够了。随机采样时怎么保留原来的概率分布，Yaniv Leviathan 等人[@leviathan]和 Charlie Chen 等人[@chen]分别给出了解法。
 
-Yaniv Leviathan 等人[@leviathan]和 Charlie Chen 等人[@chen]分别给出了随机采样时接受和修正草稿的算法，让生成结果服从大模型原来的概率分布。本文用的是贪心解码，每次都选得分最高的 token，所以直接比较两边选的是不是同一个就行。
+Splash 已经会从上文找草稿了。按 Apoorv Saxena 的 Prompt Lookup[@lookup] 的做法，写到 `return a` 时，往前找一处相同的 `return a`，把后面的 `+ b` 拿来试。Xin Sun 等人做语法纠错时也利用过原句和改后句子大段重合的特点[@gec]。
 
-### 草稿从哪里来？
+那条 `oldText` 足足有 341 个 token，照理说应该很好找。我拿它到输入里搜了一遍，最长只能连续对上 **18 个**。
 
-如果小模型也是逐个写出 `a + c`，它自己就得跑三次。草稿越长，等小模型逐个写完的时间就越不能忽略。
+## 二、刚读过的代码，怎么就找不到了？
 
-**MTP（Multi-Token Prediction，多 token 预测）** 是让模型在训练时多学一件事。读到 `return`，除了预测下一个 `a`，也练习预测再后面的 `+` 和 `b`。Fabian Gloeckle 等人给不同位置各接了一个预测头，共用同一个主干[@mtp]。DeepSeek-V3 则让后一个预测模块接着前一个的结果往下猜[@v3]。推理时，这些额外预测可以拿来当草稿，仍由大模型检查。
-
-**DFlash** 把起草交给一个单独训练的小网络。Jian Chen、Yesheng Liang 和 Zhijian Liu 让它直接读取大模型算过的中间结果，再给它一排空位，一次把整排填完[@dflash]。这样省掉了小模型逐个生成的等待，但几个位置同时猜，后一个就不知道前一个最终选了什么。
-
-比如写 Python，`return result` 和 `raise ValueError` 都很常见。要是两个位置各挑各的，就可能拼出 `return ValueError`。这行代码能运行，意思却变成了返回一个异常类。
-
-**DSpark** 和 **DFlash2** 在这里做了不同的取舍。
-
-- DeepSeek 的 DSpark[@dspark] 先并行算出各个位置的表示，再用一个轻量模块按顺序处理。这样猜第二个词的时候，就知道前面选了 `return` 还是 `raise`。它还会根据前面一串猜测都能通过的概率和引擎当时的负载，决定送多少个给大模型检查。
-- Inco AI 的 DFlash2[@dflash2] 保留了并行起草。每个位置先留 16 个候选，把相邻两处的 $16 \times 16$ 种搭配一起打好分。等第一个位置选了 `raise`，第二个位置直接查 `raise` 对应的那一行，不用再跑一遍网络。
-
-还有些地方，连小模型都用不上。比如文件里已经写过 `return a + b`，再次写到 `return a`，就可以把后面的 `+ b` 拿来试试。这是 Apoorv Saxena 的 **Prompt Lookup**[@lookup] 用的办法。
-
-### 我在 Splash 上改了什么？
-
-我用的是 Inco AI 的推理引擎 [Splash](https://github.com/incoai/splash/tree/9b9c018a3c98277a1c245917b24a96858ec18f5a)[@splash]，在配有 128 GB 统一内存的 M3 Max 上跑 4-bit 的 [Qwen4-35B-A3B](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit)。Qwen 逐个生成大约是 85 tok/s。原版 Splash 已经用上了 **DFlash2 和前文查找**，有些编辑请求能跑到两百多。MTP 和 DSpark 是另外两种可选思路，本文没有跑它们的对比测试。
-
-我给查找器加了几种能从编辑器里直接拿到的草稿，拿改代码的记录继续训练 DFlash2，再让它用上更早读过的代码。遇到能连续抄几百个 token 的地方，验证又成了瓶颈。我改了 Splash 的 Metal 内核，让 Qwen 一次能检查更多位置。
-
-多猜对几个 token 能省下几次调用，但检查的内容多了，每次也可能更慢。我用下面这个比值比较改动前后的速度，计时包括准备草稿、验证和两者之间的等待。
-
-$$
-\mathrm{tok/s} = \frac{\text{平均每步写出的 token 数}}{\text{平均每步耗时（秒）}}
-$$
-
-## 二、怎么把读过的代码用起来？
-
-[Pi](https://pi.dev/) 是个在终端里用的编程助手。假设要给一个 Python 函数加上类型标注，模型调用它的 `edit` 工具时，要把修改前后的代码都写进参数里。
-
-```json
-{
-  "path": "example.py",
-  "oldText": "def add(a, b):\n    return a + b",
-  "newText": "def add(a: int, b: int) -> int:\n    return a + b"
-}
-```
-
-Pi 会在 `path` 指定的文件里找到 `oldText`，然后把它替换成 `newText`。
-
-这里的 `oldText` 必须和原文件里的内容完全一致。而模型在改文件之前，通常已经调用过 `read`，把这段代码读进了上下文。连 `newText` 里的 `return a + b` 也可以直接抄。
-
-Xin Sun 等人做语法纠错时，利用了原句和改后句子大段重合的特点[@gec]。我沿用了 Prompt Lookup 的查找办法[@lookup]，拿刚写出的几个 token 去前文找相同的片段，用紧随其后的内容起草。模型读文件时看到的是这样的源码。
+拿开头那个短一点的加法函数看就很清楚了。Pi 读进来的是源码。
 
 ```python
 def add(a, b):
@@ -193,11 +174,9 @@ def add(a, b):
 
 换行变成了反斜杠和字母 `n`，如果代码里有双引号，前面也会多一个反斜杠。分词的时候，换行和缩进可能被切在一起，连着几处的 token ID 都对不上了。
 
-我从实际的编辑请求里拿了一条出来。任务是把准备测试环境的代码抽成一个 Python 函数。整条回复有 793 个 token，其中 `oldText` 占了 341 个。直接拿这 341 个 token 去输入里找，最长只能连续匹配 18 个。
-
 我改的是供查找器搜索的那份文本。GPU 还在读提示词的时候，我让 CPU 把刚读过的文件按函数和类切开，参考文件名、提到的标识符和最近的报错，挑两段最可能要改的。按 Pi 的格式填好路径和 `oldText`，转成 JSON，再分词。结果单独放在旁边供查找，不往提示词里加东西。
 
-```sketch title="把源码转成 JSON，341 个 token 就能连起来了" note="上半部分按 Qwen4 真实输出比例绘制 793 个 token 的组成；下半部分对比同一段 oldText 在原始文件 token 流与 CPU 预转义候选库中的最长连续匹配实测值。"
+```sketch title="把源码转成 JSON，341 个 token 就能连起来了" note="同一段代码，按工具调用的格式转义后再分词，就能整段匹配。"
 <svg viewBox="0 0 704 250">
   <rect class="panel" x="0" y="0" width="704" height="250" rx="12"/>
   <text class="caps" x="24" y="26">ANATOMY OF ONE EDIT CALL · 793 TOKENS</text>
@@ -246,22 +225,11 @@ def add(a, b):
 
 在这条抽取函数的请求里，工具名和路径占 37 个 token，原文占 341 个，接下来还有 6 个刚好写到 `newText` 的开引号。合计 384 个，Qwen 全收下了。
 
-我又翻了六道任务里的 110 条回复。对每个位置，我都试着从那里往后抄，看能不能连续抄对至少 8 个 token。只在上文里查找，`edit` 有 42.8% 的位置能做到。把 CPU 备好的草稿也拿来查，这个比例到了 72.1%。
+为了看看还有哪些地方值得这么做，我翻了六道任务里的 110 条回复。在已经生成的回复上逐个位置试，数一数有多少地方可以从这里开始连续抄对至少 8 个 token。
 
-有些命令会把整段脚本夹在 `<<'EOF'` 和 `EOF` 之间交给 Bash 执行，表里叫 Bash heredoc。上一次的命令往往就在对话里，连格式都不用改，所以多做一步转义没什么帮助。
+其中 4 条是 `edit`。把转义后的草稿也算上，能连续抄对的位置从 42.8% 涨到了 72.1%。反过来，28 条用 Bash 运行整段脚本的回复几乎没变化。上一次的命令往往就在对话里，连格式都一样。
 
-```data title="哪些回复可以从上文抄？" bars="只查上文,加上预处理" mark="Edit 文件编辑" note="统计口径：在每个真实输出锚点仅利用此前可见的消息生成候选，要求自锚点起至少连续命中 8 个正确 token。Edit 回合提升最为显著。"
-智能体回合类型 | 回复数 | 计分 token | 只查上文 | 加上预处理
-Bash heredoc 脚本 | 28 | 15426 | 55.5% | 55.6%
-Edit 文件编辑 | 4 | 2764 | 42.8% | 72.1%
-Write 整文件写入 | 11 | 8138 | 33.6% | 33.8%
-Bash 运行与调试 | 48 | 23120 | 14.7% | 14.9%
-Bash 其他 | 3 | 166 | 7.8% | 18.7%
-Read 读文件调用 | 11 | 1832 | 9.3% | 13.4%
-纯文本回复 | 5 | 1288 | 8.3% | 8.3%
-```
-
-### 顺便让 TypeScript 帮个忙
+### 代码里的名字改了怎么办？
 
 假设 `writer` 是 `Writer` 的实例，`alarm` 是另一个类的实例。两个类碰巧都有个方法叫 `put`。把 `Writer.put` 改名为 `saveRecord`，调用方该怎么改？
 
@@ -271,86 +239,77 @@ Read 读文件调用 | 11 | 1832 | 9.3% | 13.4%
   alarm.put(x)
 ```
 
-我在一组单独的重命名实验里，用上了编辑器做重命名时调用的 [TypeScript 语言服务](https://github.com/mizorewww/envdraft/blob/9cc6c986230a1c4f6a843f8c6753bd6db8e8ca76/router/rename.cjs)。它只看 Pi 这轮会话读过的文件，在内存里把调用方也改好，留着当草稿。
+我单独测了一组重命名请求，试了试编辑器也在用的 [TypeScript 语言服务](https://github.com/mizorewww/envdraft/blob/9cc6c986230a1c4f6a843f8c6753bd6db8e8ca76/router/rename.cjs)。它只看 Pi 这轮会话读过的文件，在内存里把调用方也改好，留着当草稿。
 
-```sketch title="同样叫 put，只有一处该改" note="与预期文件对齐，四个冲突样例的连续匹配长度从 31–54 提高到 143–162 个 token。无冲突的第五个样例，两种方法都匹配了 84 个。"
-<svg viewBox="0 0 704 226">
-  <rect class="panel" x="0" y="0" width="344" height="226" rx="12"/>
-  <text class="caps" x="22" y="26">WHOLE-WORD REPLACE · 整词文本替换</text>
-  <g class="node teal"><rect x="18" y="44" width="308" height="32" rx="5"/><text class="mono small" x="28" y="60">writer.saveRecord(item); // ✓ 正确改写</text></g>
-  <g class="node clay"><rect x="18" y="86" width="308" height="32" rx="5"/><text class="mono small" x="28" y="102">alarm.saveRecord(alert); // ✗ 误改他类</text></g>
-  <g class="node clay"><rect x="18" y="128" width="308" height="32" rx="5"/><text class="mono small" x="28" y="144">log("saveRecord failed"); // ✗ 误改字面量</text></g>
-  <text class="small accent b" x="22" y="186">四个冲突样例匹配 31–54 tok</text>
-  <text class="small mute" x="22" y="206">候选就绪中位耗时 1.48 ms · 实测 382.34 tok/s</text>
-
-  <rect class="panel" x="360" y="0" width="344" height="226" rx="12"/>
-  <text class="caps" x="382" y="26">TS LANGUAGE SERVICE · 编译器语义起草</text>
-  <g class="node teal"><rect x="378" y="44" width="308" height="32" rx="5"/><text class="mono small" x="388" y="60">writer.saveRecord(item); // ✓ 绑定命中</text></g>
-  <g class="node teal"><rect x="378" y="86" width="308" height="32" rx="5"/><text class="mono small" x="388" y="102">alarm.put(alert);        // ✓ 原样保留</text></g>
-  <g class="node teal"><rect x="378" y="128" width="308" height="32" rx="5"/><text class="mono small" x="388" y="144">log("put failed");       // ✓ 原样保留</text></g>
-  <text class="small b" x="382" y="186" fill="var(--teal-ink)">四个冲突样例匹配 143–162 tok</text>
-  <text class="small mute" x="382" y="206">候选就绪中位耗时 4.09 ms · 实测 401.24 tok/s</text>
-</svg>
-<svg viewBox="0 0 340 436">
-  <rect class="panel" x="0" y="0" width="340" height="208" rx="12"/>
-  <text class="caps" x="18" y="24">WHOLE-WORD REPLACE · 整词替换</text>
-  <g class="node teal"><rect x="18" y="40" width="304" height="30" rx="5"/><text class="mono small" x="28" y="55">writer.saveRecord(item);  // ✓</text></g>
-  <g class="node clay"><rect x="18" y="78" width="304" height="30" rx="5"/><text class="mono small" x="28" y="93">alarm.saveRecord(alert);  // ✗ 误改</text></g>
-  <g class="node clay"><rect x="18" y="116" width="304" height="30" rx="5"/><text class="mono small" x="28" y="131">log("saveRecord failed"); // ✗ 误改</text></g>
-  <text class="small accent b" x="18" y="168">四个冲突样例匹配 31–54 tok</text>
-  <text class="small mute" x="18" y="188">中位耗时 1.48 ms · 解码 382.34 tok/s</text>
-
-  <rect class="panel" x="0" y="222" width="340" height="214" rx="12"/>
-  <text class="caps" x="18" y="246">TS COMPILER · 编译器语义起草</text>
-  <g class="node teal"><rect x="18" y="262" width="304" height="30" rx="5"/><text class="mono small" x="28" y="277">writer.saveRecord(item);  // ✓ 命中</text></g>
-  <g class="node teal"><rect x="18" y="300" width="304" height="30" rx="5"/><text class="mono small" x="28" y="315">alarm.put(alert);         // ✓ 保留</text></g>
-  <g class="node teal"><rect x="18" y="338" width="304" height="30" rx="5"/><text class="mono small" x="28" y="353">log("put failed");        // ✓ 保留</text></g>
-  <text class="small b" x="18" y="390" fill="var(--teal-ink)">四个冲突样例匹配 143–162 tok</text>
-  <text class="small mute" x="18" y="410">中位耗时 4.09 ms · 解码 401.24 tok/s</text>
-</svg>
-```
-
-把 Splash 自带的查找关掉，光靠它用来猜后续几个 token 的小模型 DFlash2，速度反倒从 358 到了 393 tok/s。原因就出在 `writer.` 后面。查找器从老文件里找到了 `writer.put`，可 Qwen 要写的是 `writer.saveRecord`。
+我先关掉 Splash 自带的查找，只让它的小模型 DFlash2 猜接下来几个 token。速度反倒从 358 涨到了 393 tok/s。原因就出在 `writer.` 后面。查找器从老文件里找到了 `writer.put`，可 Qwen 要写的是 `writer.saveRecord`。
 
 换成 TypeScript 给的草稿能跑到 401 tok/s。准备草稿的耗时中位数是 4.09 毫秒，60 次都赶在解码开始前做完了。
 
-```echarts title="改方法名时，关掉原来的查找反倒更快" note="在 M3 Max 上跑了 60 次，每次验证 8 行。五种做法各生成 1,404 个 token，输出相同。" height="260"
-{
-  "tooltip": {"trigger": "axis", "valueFormatter": "{value} tok/s"},
-  "grid": {"left": 12, "right": 64, "top": 12, "bottom": 36},
-  "xAxis": {
-    "type": "value",
-    "min": 320,
-    "max": 420,
-    "axisLabel": {"formatter": "{value}"},
-    "name": "净解码吞吐 (tok/s)",
-    "nameLocation": "middle",
-    "nameGap": 24
-  },
-  "yAxis": {
-    "type": "category",
-    "inverse": true,
-    "data": ["原生前缀查找", "整词文本替换", "固定路由策略", "纯神经草稿", "TS 编译器起草"]
-  },
-  "series": [
-    {
-      "type": "bar",
-      "label": {"show": true, "position": "right", "formatter": "{c}"},
-      "data": [
-        {"value": 358.26, "itemStyle": {"color": "var(--stone)"}},
-        {"value": 382.34, "itemStyle": {"color": "var(--stone)"}},
-        {"value": 390.37, "itemStyle": {"color": "var(--blue)"}},
-        {"value": 392.79, "itemStyle": {"color": "var(--stone)"}},
-        {"value": 401.24, "itemStyle": {"color": "var(--clay)"}}
-      ]
-    }
-  ]
-}
-```
+### 什么时候该信查找器？
 
 编译器能找出哪些调用该改，却不知道 Qwen 打算怎么改。它可能先写两句解释，也可能直接发一条 `sed` 命令。连下一段是 JSON 还是 Shell 命令都还不一定。
 
-所以每一步我都得选一次用谁的草稿。我拿 5,358 步记录训练了一棵回归树，主要看已经对上了多长、后面还有多少可以接着抄、几个来源猜得是否一样，以及最近几次分别猜得怎么样。没把握多猜对几个，就让 Splash 照旧跑。
+比如刚写到 `writer.`，旧文件和 TypeScript 给的开头一样长，紧接着就分歧了。换到 `oldText` 中间，几个来源可能连后面几十个 token 都一模一样。碰到后一种情况，我就敢让 Qwen 多验一段。
+
+我拿 5,358 步记录训练了一棵回归树。每一步都看这几个线索，还看各份草稿有多长、最近几步各自猜得怎么样。只有预计能比原来的办法多猜对几个，我才把备好的草稿交给 Qwen。其余时候照旧让 Splash 选。
+
+我把这些改动放在了 [EnvDraft](https://github.com/mizorewww/envdraft) 里。CPU 趁 GPU 读输入时准备好代码，到了生成的时候，每一步都可以重新选。
+
+```sketch title="一次编辑请求在 EnvDraft 里怎么走" note="不管草稿从哪儿来，最后都要过 Qwen 这一关。"
+<svg viewBox="0 0 704 298">
+  <rect class="panel" x="0" y="0" width="224" height="298" rx="12"/>
+  <text class="caps" x="18" y="24">CPU · 从已有代码准备草稿</text>
+  <g class="node orange"><rect x="18" y="40" width="188" height="44" rx="6"/><text class="mid b" x="112" y="55">按函数切分源码</text><text class="mid small" x="112" y="73">按 oldText 的格式转义</text></g>
+  <g class="node orange"><rect x="18" y="94" width="188" height="44" rx="6"/><text class="mid b" x="112" y="109">TypeScript 重命名实验</text><text class="mid small" x="112" y="127">找出需要改名的调用</text></g>
+  <g class="node plain"><rect x="18" y="148" width="188" height="38" rx="6"/><text class="mid b" x="112" y="167">在前文里找相同片段</text></g>
+  <path class="edge" d="M112 186 V206" marker-end="url(#arrow)"/>
+  <g class="node violet"><rect x="18" y="210" width="188" height="66" rx="6"/><text class="mid b" x="112" y="229">用决策树选择草稿</text><text class="mid small" x="112" y="248">已经对上多少？还能抄多远？</text><text class="mid small" x="112" y="264">几个来源猜得一样吗？</text></g>
+
+  <rect class="panel" x="240" y="0" width="224" height="298" rx="12"/>
+  <text class="caps" x="258" y="24">GPU · 需要新代码时</text>
+  <g class="node violet"><rect x="258" y="40" width="188" height="52" rx="6"/><text class="mid b" x="352" y="57">找出相关的旧代码</text><text class="mid small" x="352" y="78">和最近的内容一起看</text></g>
+  <path class="edge" d="M352 92 V110" marker-end="url(#arrow)"/>
+  <g class="node blue"><rect x="258" y="114" width="188" height="62" rx="6"/><text class="mid b" x="352" y="132">小模型 DFlash2</text><text class="mid small" x="352" y="150">根据已有内容猜下文</text><text class="mid small" x="352" y="166">一次猜 7 个 token</text></g>
+  <path class="edge" d="M206 243 H254" marker-end="url(#arrow)"/>
+  <path class="edge" d="M352 176 V206" marker-end="url(#arrow)"/>
+  <g class="node plain"><rect x="258" y="210" width="188" height="66" rx="6"/><text class="mid b" x="352" y="229">决定一次检查多少</text><text class="mid small" x="352" y="248">新写的代码先验一小段</text><text class="mid small" x="352" y="264">连续复制时多验一些</text></g>
+
+  <rect class="panel" x="480" y="0" width="224" height="298" rx="12"/>
+  <text class="caps" x="498" y="24">Qwen · 检查草稿</text>
+  <g class="node teal"><rect x="498" y="40" width="188" height="72" rx="6"/><text class="mid b" x="592" y="58">Qwen4-35B-A3B</text><text class="mid small" x="592" y="77">一次检查多个位置</text><text class="mid small" x="592" y="95">从头数，连续猜对几个？</text></g>
+  <path class="edge" d="M446 243 H466 V76 H494" marker-end="url(#arrow)"/>
+  <path class="edge" d="M592 112 V134" marker-end="url(#arrow)"/>
+  <g class="node plain"><rect x="498" y="138" width="188" height="58" rx="6"/><text class="mid b" x="592" y="156">遇到第一个分歧</text><text class="mid small" x="592" y="178">接上 Qwen 自己选的词</text></g>
+  <path class="edge" d="M592 196 V218" marker-end="url(#arrow)"/>
+  <g class="node clay"><rect x="498" y="222" width="188" height="42" rx="21"/><text class="mid b" x="592" y="243">从这里继续写</text></g>
+  <path class="edge dash" d="M592 264 V286 H232 V66 H254" marker-end="url(#arrow)"/>
+</svg>
+<svg viewBox="0 0 340 554">
+  <rect class="panel" x="0" y="0" width="340" height="170" rx="12"/>
+  <text class="caps" x="16" y="24">1 · CPU 准备草稿</text>
+  <g class="node orange"><rect x="16" y="38" width="148" height="46" rx="6"/><text class="mid b" x="90" y="54">切分源码再转义</text><text class="mid small" x="90" y="72">填好 oldText</text></g>
+  <g class="node orange"><rect x="176" y="38" width="148" height="46" rx="6"/><text class="mid b" x="250" y="54">重命名实验</text><text class="mid small" x="250" y="72">找出要改的调用</text></g>
+  <path class="edge" d="M90 84 V102 H170 V108" marker-end="url(#arrow)"/>
+  <path class="edge" d="M250 84 V102 H170" />
+  <g class="node violet"><rect x="16" y="112" width="308" height="42" rx="6"/><text class="mid b" x="170" y="127">用决策树选择草稿</text><text class="mid small" x="170" y="144">看匹配长度、来源是否一致和最近几步的表现</text></g>
+
+  <rect class="panel" x="0" y="184" width="340" height="176" rx="12"/>
+  <text class="caps" x="16" y="208">2 · 也可以让小模型猜</text>
+  <g class="node violet"><rect x="16" y="222" width="308" height="42" rx="6"/><text class="mid b" x="170" y="237">写到文件里没有的新代码时</text><text class="mid small" x="170" y="254">把相关的旧代码和最近的内容一起交给小模型</text></g>
+  <path class="edge" d="M170 264 V276" marker-end="url(#arrow)"/>
+  <g class="node blue"><rect x="16" y="280" width="148" height="62" rx="6"/><text class="mid b" x="90" y="300">DFlash2</text><text class="mid small" x="90" y="318">一次猜出</text><text class="mid small" x="90" y="333">7 个 token</text></g>
+  <g class="node plain"><rect x="176" y="280" width="148" height="62" rx="6"/><text class="mid b" x="250" y="300">决定检查多少</text><text class="mid small" x="250" y="318">新代码少验一些</text><text class="mid small" x="250" y="333">连续复制多验一些</text></g>
+
+  <rect class="panel" x="0" y="374" width="340" height="180" rx="12"/>
+  <text class="caps" x="16" y="398">3 · Qwen 检查草稿</text>
+  <g class="node teal"><rect x="16" y="412" width="308" height="48" rx="6"/><text class="mid b" x="170" y="429">一次检查多个位置</text><text class="mid small" x="170" y="447">只留下从开头连续猜对的部分</text></g>
+  <path class="edge" d="M170 460 V476" marker-end="url(#arrow)"/>
+  <g class="node clay"><rect x="16" y="480" width="308" height="36" rx="18"/><text class="mid b" x="170" y="498">接上 Qwen 自己选的一个 token</text></g>
+  <text class="mid small mute" x="170" y="536">下一步可以重新选草稿</text>
+</svg>
+```
+
+到这里，`oldText` 已经能整段找回来了。可就算手里有几百个现成的 token，Qwen 一次能看完多少个？
 
 ## 三、猜对了 98%，怎么还是没变快？
 
@@ -358,8 +317,8 @@ Luckycat133 在 Splash 的 [PR #1186](https://github.com/incoai/splash/pull/1186
 
 我把这个分支编出来，选了七道题，有整份文件照抄的，有只改几行的，也有从头写函数的。保持输入和输出相同，分别开关这项长复制功能，各跑了三轮。打开时，它提前准备了 5,129 个候选，Qwen 收下了 5,051 个，接受率 98.48%。
 
-- 关掉，619 次，503.84 tok/s。
-- 打开，617 次，496.76 tok/s。
+- 关掉长复制，Qwen 跑了 619 次，503.84 tok/s。
+- 打开长复制，Qwen 跑了 617 次，496.76 tok/s。
 
 5,051 个候选被接受，Qwen 却只少跑了两次。限制在 Splash 一次能验证的行数上。
 
@@ -371,75 +330,23 @@ SPLASH_TARGET_VERIFY_ROWS = 16u
 
 在容易抄的地方，原来的查找器就能填满 15 行了。把备好的草稿加长到 256 个 token，GPU 还是得分 16 次算。
 
+要让 Qwen 少跑几次，就得让它每次多验一些。但一次验得越多，花的时间也越长。把准备草稿、等待和验证合起来算作一步，划不划算就看这个比值。
+
+$$
+\mathrm{tok/s} = \frac{\text{平均每步写出的 token 数}}{\text{平均每步耗时（秒）}}
+$$
+
 ### 把 16 改成 32
 
 我在 M3 Max 上测了一下，算一行要 11.8 毫秒，16 行要 24.9 毫秒。多算 15 行，只多花了 13 毫秒左右。
 
-稠密层从内存里读一次权重，可以给好几行共用。4-bit 的权重一个占半字节，每行做一次乘加，算两次浮点运算。一次算 $m$ 行，每读一个字节就能做 $4m$ 次运算。
+稠密层从内存里把权重读进来一次，几行都可以用。可 Qwen4 是混合专家模型（MoE），每行除了用一个共享专家，还要从 256 个路由专家里选 8 个。两行选了不同的专家，就得分别去读它们的权重。
 
-Qwen4 用了混合专家模型（MoE）。可以把每个专家看成一小组有自己权重的网络层。每个 token 都经过一个共享专家，还会从 256 个路由专家里选 8 个。两个 token 选中了同一个专家，算这一部分时就有机会共用权重。
-
-```sketch title="几行输入能共用多少权重？" note="紫色代表从统一内存读入的权重块。稠密层中 4 行输入 100% 共用同一块权重；MoE 层中不同候选词可能路由至不同专家，有效算术强度取决于去重后的激活专家数 U(m)。"
-<svg viewBox="0 0 704 214">
-  <rect class="panel" x="0" y="0" width="344" height="214" rx="12"/>
-  <text class="caps" x="22" y="26">DENSE GEMM · 稠密线性层</text>
-  <g class="node blue"><rect x="22" y="46" width="52" height="24" rx="4"/><tex class="mid" x="48" y="58">x_1</tex></g>
-  <g class="node blue"><rect x="22" y="76" width="52" height="24" rx="4"/><tex class="mid" x="48" y="88">x_2</tex></g>
-  <g class="node blue"><rect x="22" y="106" width="52" height="24" rx="4"/><tex class="mid" x="48" y="118">x_3</tex></g>
-  <g class="node blue"><rect x="22" y="136" width="52" height="24" rx="4"/><tex class="mid" x="48" y="148">x_4</tex></g>
-  <path class="edge" d="M74 58 H114" marker-end="url(#arrow)"/>
-  <path class="edge" d="M74 88 H114" marker-end="url(#arrow)"/>
-  <path class="edge" d="M74 118 H114" marker-end="url(#arrow)"/>
-  <path class="edge" d="M74 148 H114" marker-end="url(#arrow)"/>
-  <g class="node violet"><rect x="118" y="46" width="112" height="114" rx="6"/><tex class="mid" x="174" y="94">W^\top</tex><text class="mid small" x="174" y="118">读 1 次内存</text></g>
-  <path class="edge" d="M230 58 H266" marker-end="url(#arrow)"/>
-  <path class="edge" d="M230 88 H266" marker-end="url(#arrow)"/>
-  <path class="edge" d="M230 118 H266" marker-end="url(#arrow)"/>
-  <path class="edge" d="M230 148 H266" marker-end="url(#arrow)"/>
-  <g class="node teal"><rect x="270" y="46" width="52" height="114" rx="6"/><tex class="mid" x="296" y="103">Y_{1:4}</tex></g>
-  <tex class="mid small" x="172" y="188">I_{\mathrm{dense}}(m) = 4m\;\mathrm{FLOP/Byte}</tex>
-
-  <rect class="panel" x="360" y="0" width="344" height="214" rx="12"/>
-  <text class="caps" x="382" y="26">SPARSE MOE · 256 路由专家 + 1 共享</text>
-  <g class="node blue"><rect x="382" y="46" width="52" height="24" rx="4"/><tex class="mid" x="408" y="58">x_1</tex></g>
-  <g class="node blue"><rect x="382" y="76" width="52" height="24" rx="4"/><tex class="mid" x="408" y="88">x_2</tex></g>
-  <g class="node blue"><rect x="382" y="106" width="52" height="24" rx="4"/><tex class="mid" x="408" y="118">x_3</tex></g>
-  <g class="node blue"><rect x="382" y="136" width="52" height="24" rx="4"/><tex class="mid" x="408" y="148">x_4</tex></g>
-  <path class="edge" d="M434 58 H478" marker-end="url(#arrow)"/>
-  <path class="edge" d="M434 88 H460 V62 H478" marker-end="url(#arrow)"/>
-  <path class="edge" d="M434 118 H466 V98 H478" marker-end="url(#arrow)"/>
-  <path class="edge" d="M434 148 H478" marker-end="url(#arrow)"/>
-  <g class="node violet"><rect x="482" y="44" width="198" height="32" rx="5"/><text class="mid small b" x="581" y="60">共享专家 + 高频专家（多行 GEMM）</text></g>
-  <g class="node plain"><rect x="482" y="86" width="198" height="32" rx="5"/><text class="mid small" x="581" y="102">部分重合专家（2–3 行小块）</text></g>
-  <g class="node clay"><rect x="482" y="128" width="198" height="32" rx="5"/><text class="mid small" x="581" y="144">长尾分散专家（仅 1 行 GEMV）</text></g>
-  <tex class="mid small" x="532" y="188">I_{\mathrm{MoE}}(m) = \frac{4m(K+1)}{U(m)+1}\;\mathrm{FLOP/Byte}</tex>
-</svg>
-<svg viewBox="0 0 340 420">
-  <rect class="panel" x="0" y="0" width="340" height="202" rx="12"/>
-  <text class="caps" x="18" y="24">DENSE GEMM · 稠密线性层</text>
-  <g class="node blue"><rect x="18" y="42" width="48" height="108" rx="5"/><tex class="mid" x="42" y="96">X_{1:4}</tex></g>
-  <path class="edge" d="M66 96 H104" marker-end="url(#arrow)"/>
-  <g class="node violet"><rect x="108" y="42" width="120" height="108" rx="6"/><tex class="mid" x="168" y="86">W^\top</tex><text class="mid small" x="168" y="110">读 1 次内存</text></g>
-  <path class="edge" d="M228 96 H266" marker-end="url(#arrow)"/>
-  <g class="node teal"><rect x="270" y="42" width="52" height="108" rx="5"/><tex class="mid" x="296" y="96">Y_{1:4}</tex></g>
-  <tex class="mid small" x="170" y="176">I_{\mathrm{dense}}(m) = 4m\;\mathrm{FLOP/Byte}</tex>
-
-  <rect class="panel" x="0" y="216" width="340" height="204" rx="12"/>
-  <text class="caps" x="18" y="240">SPARSE MOE · 稀疏专家路由</text>
-  <g class="node blue"><rect x="18" y="258" width="48" height="108" rx="5"/><tex class="mid" x="42" y="312">X_{1:4}</tex></g>
-  <path class="edge" d="M66 274 H104" marker-end="url(#arrow)"/>
-  <path class="edge" d="M66 312 H104" marker-end="url(#arrow)"/>
-  <path class="edge" d="M66 350 H104" marker-end="url(#arrow)"/>
-  <g class="node violet"><rect x="108" y="256" width="214" height="30" rx="5"/><text class="mid small b" x="215" y="271">共享 + 高频专家（多行 GEMM）</text></g>
-  <g class="node plain"><rect x="108" y="296" width="214" height="30" rx="5"/><text class="mid small" x="215" y="311">部分重合专家（2–3 行）</text></g>
-  <g class="node clay"><rect x="108" y="336" width="214" height="30" rx="5"/><text class="mid small" x="215" y="351">分散长尾专家（单行 GEMV）</text></g>
-  <tex class="mid small" x="170" y="394">I_{\mathrm{MoE}}(m) = 4m(K+1) / (U(m)+1)</tex>
-</svg>
-```
-
-我记了 8,720 次 8 行验证的专家分配。每层一共选 64 次，平均选到 28.23 个不同的路由专家。虽然没法像稠密层那样把权重用足八遍，还是值得试试。
+我记了 8,720 次验证。一次验 8 行，每层一共选 64 次，平均只用到 28.23 个不同的路由专家。看来还有不少权重能共用。我想试试，把两次 16 行合在一起算，能省下多少时间。
 
 验证草稿的 GPU 程序是用 Metal 写的。我先试着把内核里的 `Rows` 从 16 改成 32。编译就没过。一起干活的一组 GPU 线程可以共用一小块高速内存，M3 Max 每组最多给 32 KiB，原来的写法要用掉 52 KiB 以上。
+
+占掉这块内存的东西里，有一部分专门用来处理猜错的情况。
 
 ### 如果第 18 行错了
 
@@ -449,15 +356,11 @@ Qwen4 用了混合专家模型（MoE）。可以把每个专家看成一小组�
 
 Qwen4 有四分之三的层用的是 Gated DeltaNet（GDN）。这里每一行都在改同一份状态。比如用 $f_{18}$ 表示读第 18 行时做的更新，那 $S_{18}=f_{18}(S_{17})$。等 32 行都算完，手里只有 $S_{32}$，下一步却得从 $S_{17}$ 接着算。
 
-$$
-S_{17} = (f_{17} \circ f_{16} \circ \cdots \circ f_1)(S_0)
-$$
-
 我保留了每行更新状态用的数据，放在设备内存里的 `GdnTape`。等知道哪几行被接受了，再按原来的顺序读出来，走到第 17 行就停。这样就能把线程组里那块 `GdnPendingShared` 省掉。
 
 查询矩阵用完以后，我拿它的地方打包下一步的数据。给历史块打分的部分拆成两组，每组各算 16 行。
 
-```sketch title="算完 32 行，怎么回到第 17 行？" note="前 17 行通过验证、后 15 行作废时，GDN 层直接从设备端 GdnTape 按接受掩码重放至 $S_{17}$，避免在线程组 SRAM 中驻留 >52 KiB 的 32 行双缓冲；同时将 8 行串联 MoE 的静态线程组内存压缩 36.3%。"
+```sketch title="算完 32 行，怎么回到第 17 行？" note="把每行的更新先记下来，知道停在哪儿以后，只重放前面那一段。"
 <svg viewBox="0 0 704 252">
   <rect class="panel" x="0" y="0" width="704" height="252" rx="12"/>
   <text class="caps" x="24" y="24">CHAIN32 VERIFICATION · 一次送入 32 行，第 18 行出现分歧</text>
@@ -505,18 +408,11 @@ $$
 
 我把可能停下来的 32 个位置都试了一遍，确认能从中间接着写。然后用 Splash [PR #1186](https://github.com/incoai/splash/pull/1186) 里那套长复制逻辑准备 31 个候选，加上开头已确定的一个 token，正好 32 行。两边输入完全相同，一边算两次 16 行，一边算一次 32 行。
 
-```data title="同样的 31 个候选，分几次验？" bars="处理同段候选耗时 (ms)" mark="1 × 32 行" note="57 个不同前缀起点 × 4 轮轮换重启 = 228 组严格配对；28 组完整请求输出 token ID 跨臂完全一致。1 × 32 行在全部 228 组中均快于 2 × 16 行。"
-物理调用次数 × 行数 | 处理同段候选耗时 (ms) | GPU 纯核耗时 (ms) | 整套题合并吞吐 (tok/s)
-4 × 8 行 | 69.16 | 66.88 | 416.67
-2 × 16 行 | 50.88 | 49.64 | 504.37
-1 × 32 行 | 39.55 | 38.94 | 584.21
-```
-
-分两次算要 50.88 毫秒，一次算完要 39.55 毫秒。
+从 57 个不同的位置开始，每处跑四轮。分两次算平均要 50.88 毫秒，一次算完只要 39.55 毫秒。
 
 ### 也有不该一次算完的时候
 
-上面 228 次机会里，有 220 次走完了 32 行。如果第 4 个就错了呢？先算 16 行的那边已经可以停了，我这边还得付完 32 行的钱。
+这 228 次里，有 220 次走完了 32 行。如果第 4 个就错了呢？先算 16 行的那边已经可以停了，一次算 32 行却得等到全部算完。
 
 我找了一段原本全对的草稿，往里面塞了个 `!`，分别放在第 1、4、8、12、16、24 和 31 个位置。第 16 个有点特殊。
 
@@ -540,7 +436,7 @@ $$
 p^* = \frac{39.11 - 24.86}{25.19} \approx 56.6\%
 $$
 
-DSpark 也会根据前缀能通过多长来决定验证量[@dspark]。我这里处理的是单请求长复制，用实测耗时比较两种固定宽度。按上面的结果，有六成把握用上后半段就值得一次算完。
+换句话说，有六成把握要算后半段，就值得合起来算。DeepSeek 的 DSpark[@dspark] 也会估计草稿能连续通过多长，再结合引擎负载决定送去多少。我在这台 Mac 上只需要在两种宽度里选，用几条简单的规则就够了。
 
 实际运行时，我只在三个条件都满足时切到 32 行。上一步已经抄满，刚写过的内容至少有 64 个 token 连续匹配，接下来还能拿出 31 个不含停止符的候选。
 
@@ -553,14 +449,14 @@ DSpark 也会根据前缀能通过多长来决定验证量[@dspark]。我这里�
 
 图里每根柱子是 Qwen 的一次验证。抄第二份脚本的前 37 行时，它连续 13 次都写满了 32 个 token。点第 18 根柱子，刚好轮到改参数，这一步只留下两个 token。
 
-```widget src="../widgets/envdraft/burst.js" title="第 18 步只写了两个 token" note="数据均来自 M3 Max 实机日志（turn19.csv 与 width.csv）。可切换顶部标签分别体验真实轨迹回放与首个错误位置注入。"
+```widget src="../widgets/envdraft/burst.js" title="第 18 步只写了两个 token" note="切到第二页，可以把错误放在不同位置，比较两种验法。"
 ../images/envdraft/w-burst.png | 静态图：单条 518-token 回复在 24 个验证步中的验证行数与实际提交长度，第 5–17 步连续 13 次满额提交 32 行（共 416 token，局部 641.5 tok/s），第 18 步在修改行处仅提交 2 个 token 并立即切回 8 行神经草稿
 ../images/envdraft/w-burst-n.png | 手机版静态截图
 ```
 
-## 四、剩下的代码怎么办？
+## 四、抄不到的部分怎么办？
 
-Pi 的 `edit` 工具先要一段用来定位的旧代码 `oldText`，再要一段用来替换它的新代码 `newText`。拿抽取测试准备函数的任务来说，CPU 把原文转义好，连同路径和工具参数，一直能抄到这里：
+回到那条抽取函数的请求。CPU 准备好的 384 个 token 正好用到这个引号。
 
 ```text
 ", "newText": "
@@ -568,9 +464,21 @@ Pi 的 `edit` 工具先要一段用来定位的旧代码 `oldText`，再要一�
 
 到了右边这个引号后面，新函数叫什么，参数怎么传，原来的调用方怎么改，文件里就没有现成的答案了。
 
+这种地方就得猜了。找个小模型逐个猜，猜七个也得跑七遍。既然 Qwen 能一口气验完，能不能也一口气猜完？
+
+**MTP（Multi-Token Prediction，多 token 预测）** 是让模型在训练时多学一件事。读到 `return`，除了预测下一个 `a`，也练习预测再后面的 `+` 和 `b`。Fabian Gloeckle 等人给不同位置各接了一个预测头，共用同一个主干[@mtp]。DeepSeek-V3 则让后一个预测模块接着前一个的结果往下猜[@v3]。推理时，这些额外预测可以拿来当草稿，仍由大模型检查。
+
+**DFlash** 把起草交给一个单独训练的小网络。Jian Chen、Yesheng Liang 和 Zhijian Liu 让它直接读取大模型算过的中间结果，再给它一排空位，一次把整排填完[@dflash]。这样省掉了小模型逐个生成的等待，但几个位置同时猜，后一个就不知道前一个最终选了什么。
+
+比如写 Python，`return result` 和 `raise ValueError` 都很常见。要是两个位置各挑各的，就可能拼出 `return ValueError`。这行代码能运行，意思却变成了返回一个异常类。
+
+前面提到的 DSpark 先并行算出各个位置的表示，再用一个轻量模块顺着往下选。Splash 用的 **DFlash2**[@dflash2] 走了另一条路。Inco AI 让每个位置先留 16 个候选，同时把相邻两个位置的 $16\times16$ 种搭配打好分。前面一旦选了 `raise`，后面就查 `raise` 那一行，不用再跑一遍网络。
+
 Splash 让 DFlash2 一次猜 7 个 token，再由 Qwen 从头检查，碰到第一个不一样的地方就停。
 
-```sketch title="同样猜对六个，能用上几个？" note="青色为沿正确前缀连续命中并保留的词；砖红色为首个分歧点（由目标模型输出正确词替代）；灰色虽碰巧与参考答案相同，但因前缀已断而全部作废。"
+### 七个猜对六个，够不够？
+
+```sketch title="同样猜对六个，能用上几个？" note="两份草稿各错一个，区别只在错得早还是晚。"
 <svg viewBox="0 0 704 198">
   <rect class="panel" x="0" y="0" width="704" height="198" rx="12"/>
   <text class="small b ink" x="28" y="28">草稿甲：第 2 位猜错（后 5 位碰巧吻合也全部作废）</text>
@@ -619,17 +527,7 @@ Splash 让 DFlash2 一次猜 7 个 token，再由 Qwen 从头检查，碰到第�
 
 两份草稿都猜对了六个。第一份错在第二个，后面五个都用不上，算上 Qwen 自己给的一个，只能写出两个。第二份错在最后，一次能写出七个。
 
-### 错在第几个位置
-
-我保留了 Inco AI 的 DFlash2 网络和候选打分方式，改的是微调时的损失函数和训练样本。
-
-DFlash2[@dflash2] 给每个位置留了 16 个候选，再给相邻位置的 $16\times16$ 种搭配打分。前一个词是 $a$ 时，当前词 $b$ 在原来得分 $U_i(b)$ 的基础上，加上这一对词的搭配分。
-
-$$
-S_i(a, b) = U_i(b) + \bigl\langle A_a \odot g(h_i),\; B_b \bigr\rangle
-$$
-
-$A_a$ 和 $B_b$ 是两个词各自的向量，$g(h_i)$ 让搭配分随上下文变化。要是前面选了 `raise`，这时再去查 `ValueError` 对应的分数就行。
+我想让小模型尽量晚一点犯第一个错。为此我沿用了 DFlash2 的网络和打分方法，改了微调时给它的奖励。
 
 比如草稿第二个位置错了，连续猜对的长度 $A$ 就是 1。用 $p_i$ 表示前面都对的条件下，第 $i$ 个也对的概率。想留下前三个，概率就是 $p_1p_2p_3$。写成一般形式：
 
@@ -643,102 +541,19 @@ $$
 \mathbb{E}[L] = 1 + \sum_{j=1}^{k} \prod_{i=1}^{j} p_i
 $$
 
-这里 $k=7$。训练时我知道正确答案 $y_i$，可以先看看它和得分最高的错误答案差多少。比如正确的 `raise` 得了 5 分，最高的错误答案 `return` 得了 3 分，分差 $m_i$ 就是 2。下面的 $S_i$ 都用正确的前一个词来算。
+训练时怎么估计这些概率？我拿正确答案和分数最高的错误答案比。比如 `raise` 得 5 分，`return` 得 3 分，分差 $m_i$ 就是 2。这里用的是刚才那张搭配表里，前一个词选对时的那一行。
 
-$$
-m_i = S_i(y_i) - \max_{v \ne y_i} S_i(v)
-$$
-
-分差大于零算赢，小于零算输。直接按输赢打分没法求导，我用一条平滑的曲线 $s_i=\sigma(m_i/\tau)$ 代替，$\sigma$ 是 sigmoid，温度 $\tau=0.75$。打平时得 0.5 分，领先越多越接近 1。用这个分数替换 $p_i$，再去掉常数 1，就能拿连续猜对的长度当训练奖励了。
+分差大于零算赢，小于零算输。直接按输赢打分没法求导，我用一条平滑的曲线 $s_i=\sigma(m_i/\tau)$ 代替，$\sigma$ 是 sigmoid，温度 $\tau=0.75$。打平时得 0.5 分，领先越多越接近 1。DFlash2 每次猜七个，所以取 $k=7$。用这个分数替换 $p_i$，再去掉常数 1，就能拿连续猜对的长度当训练奖励了。
 
 $$
 \boxed{R_{\mathrm{prefix}} = \sum_{j=1}^{7} \prod_{i=1}^{j} s_i}
 $$
 
-对第 $i$ 个分差求导。前 $i-1$ 项里还没有 $s_i$，从第 $i$ 项开始，后面每一项都有它。
-
-$$
-\frac{\partial R_{\mathrm{prefix}}}{\partial m_i} = \sum_{j=i}^{7} \left(\prod_{r \ne i}^{j} s_r\right) \frac{\partial s_i}{\partial m_i} = \frac{1 - s_i}{\tau} \sum_{j=i}^{7} \prod_{r=1}^{j} s_r
-$$
-
-假如七个位置都恰好打平，$s_i=1/2$。把最后一位的梯度算作 1，前面各位就是 $2^{8-i}-1$。
-
-**127，63，31，15，7，3，1。**
-
-第一位的分数出现在全部七项连乘里，最后一位只出现一次。即使没有手动加权，打平时第一位的梯度也有最后一位的 127 倍。
-
-```plot title="命中率影响能走多远，位置影响梯度大小" note="第一面板：代入等比级数公式绘出 $k=7$（8 行）、$k=15$（16 行）、$k=31$（32 行）的期望推进长度 $\mathbb{E}[L]$；第二面板：各位置处于 $s_i = 0.5$ 临界点时，$R_{\mathrm{prefix}}$ 对第 $i$ 位置分差 $m_i$ 的相对偏导数 $2^{8-i} - 1$。"
-{
-  "cols": 2,
-  "legend": [
-    {"label": "32 行验证 (k=31)", "color": "var(--clay)", "shape": "line"},
-    {"label": "16 行验证 (k=15)", "color": "var(--blue)", "shape": "line"},
-    {"label": "8 行验证 (k=7)", "color": "var(--teal)", "shape": "line"}
-  ],
-  "panels": [
-    {
-      "title": "期望推进长度 $\\mathbb{E}[L]$ 随命中率 $\\alpha$ 的增长",
-      "height": 265,
-      "narrowHeight": 230,
-      "x": {"domain": [0.5, 1.0], "tickFormat": ".0%", "label": "条件命中率 α"},
-      "y": {"domain": [0, 33], "label": "每步推进 token 数"},
-      "grid": true,
-      "marks": [
-        {"mark": "line", "data": [
-          {"a": 0.50, "l": 2.00}, {"a": 0.55, "l": 2.22}, {"a": 0.60, "l": 2.50}, {"a": 0.65, "l": 2.86},
-          {"a": 0.70, "l": 3.33}, {"a": 0.75, "l": 4.00}, {"a": 0.80, "l": 4.99}, {"a": 0.85, "l": 6.62},
-          {"a": 0.90, "l": 9.69}, {"a": 0.93, "l": 13.02}, {"a": 0.96, "l": 19.23}, {"a": 0.98, "l": 25.33}, {"a": 1.00, "l": 32.00}
-        ], "x": "a", "y": "l", "stroke": "var(--clay)", "strokeWidth": 2.2},
-        {"mark": "line", "data": [
-          {"a": 0.50, "l": 2.00}, {"a": 0.55, "l": 2.22}, {"a": 0.60, "l": 2.50}, {"a": 0.65, "l": 2.85},
-          {"a": 0.70, "l": 3.32}, {"a": 0.75, "l": 3.96}, {"a": 0.80, "l": 4.86}, {"a": 0.85, "l": 6.17},
-          {"a": 0.90, "l": 8.15}, {"a": 0.93, "l": 9.81}, {"a": 0.96, "l": 12.00}, {"a": 0.98, "l": 13.79}, {"a": 1.00, "l": 16.00}
-        ], "x": "a", "y": "l", "stroke": "var(--blue)", "strokeWidth": 2},
-        {"mark": "line", "data": [
-          {"a": 0.50, "l": 1.99}, {"a": 0.55, "l": 2.20}, {"a": 0.60, "l": 2.46}, {"a": 0.65, "l": 2.77},
-          {"a": 0.70, "l": 3.14}, {"a": 0.75, "l": 3.60}, {"a": 0.80, "l": 4.16}, {"a": 0.85, "l": 4.85},
-          {"a": 0.90, "l": 5.70}, {"a": 0.95, "l": 6.73}, {"a": 1.00, "l": 8.00}
-        ], "x": "a", "y": "l", "stroke": "var(--teal)", "strokeWidth": 2.2},
-        {"mark": "dot", "data": [
-          {"a": 0.80, "l": 4.16}, {"a": 0.90, "l": 5.70}
-        ], "x": "a", "y": "l", "fill": "var(--teal)", "r": 4, "tip": ["a", "l"]},
-        {"mark": "text", "data": [
-          {"a": 0.80, "l": 4.16, "t": "80% → 4.16"}
-        ], "x": "a", "y": "l", "text": "t", "dx": -18, "dy": -12, "fill": "var(--ink)"},
-        {"mark": "text", "data": [
-          {"a": 0.90, "l": 5.70, "t": "90% → 5.70 (+37%)"}
-        ], "x": "a", "y": "l", "text": "t", "dx": -6, "dy": 15, "fill": "var(--ink)"}
-      ]
-    },
-    {
-      "title": "$R_{\\mathrm{prefix}}$ 在各草稿槽位的自然梯度比",
-      "height": 265,
-      "narrowHeight": 230,
-      "x": {"label": "草稿预测位置 i", "domain": ["1", "2", "3", "4", "5", "6", "7"]},
-      "y": {"domain": [0, 142], "label": "相对梯度 (第 7 位 = 1)"},
-      "grid": true,
-      "marks": [
-        {"mark": "barY", "data": [
-          {"i": "1", "g": 127}, {"i": "2", "g": 63}, {"i": "3", "g": 31},
-          {"i": "4", "g": 15}, {"i": "5", "g": 7}, {"i": "6", "g": 3}, {"i": "7", "g": 1}
-        ], "x": "i", "y": "g", "fill": "var(--clay)", "tip": ["i", "g"]},
-        {"mark": "text", "data": [
-          {"i": "1", "g": 127, "t": "127"}, {"i": "2", "g": 63, "t": "63"}, {"i": "3", "g": 31, "t": "31"},
-          {"i": "4", "g": 15, "t": "15"}, {"i": "5", "g": 7, "t": "7"}, {"i": "6", "g": 3, "t": "3"}, {"i": "7", "g": 1, "t": "1"}
-        ], "x": "i", "y": "g", "text": "t", "dy": -8, "fill": "var(--ink)"}
-      ]
-    }
-  ]
-}
-```
+这样一来，第一位的分数出现在七项乘积里，最后一位只出现一次。如果七个位置的正误答案恰好都打平，第一位分差的梯度是最后一位的 **127 倍**。
 
 这也有个麻烦。要是第一个词猜得太差，$s_1$ 接近零，后面六个位置几乎就学不到东西了。还有一种更早就出局的情况，正确答案压根没挤进前 16 名。
 
 所以在 [训练代码](https://github.com/mizorewww/envdraft/blob/9cc6c986230a1c4f6a843f8c6753bd6db8e8ca76/tuning/fit.py) 里，我保留了全词表交叉熵和给定正确前一个词时的条件交叉熵。前者管单个词，后者管搭配。再单独罚一下正确答案排不进前 16 的情况，最后减掉上面的奖励。
-
-$$
-\mathcal{L} = 0.25\,\mathcal{L}_{\mathrm{vocab}} + 0.65\,\mathcal{L}_{\mathrm{edge}} + 0.10\,\mathcal{L}_{\mathrm{top16}} - 0.25\,R_{\mathrm{prefix}}
-$$
 
 ### 日志里少了很多起点
 
@@ -748,53 +563,6 @@ $$
 
 换了个小模型，万一它多猜对一个呢？它得从第 6 个位置接着猜，训练时却没见过从这里起步的样子。
 
-```sketch title="把两次起草之间跳过的位置补回来" note="蓝色为原版轨迹实际停留过的 9,833 个锚点；紫色与青色为利用已提交草稿 KV 逐位重建出的 33,264 个内部起点，合计 43,097 个训练位置。"
-<svg viewBox="0 0 704 222">
-  <rect class="panel" x="0" y="0" width="704" height="222" rx="12"/>
-  <text class="small b ink" x="28" y="26">只按原版轨迹落点采样：中间位置从未训练过</text>
-  <text class="end small mute" x="676" y="26">原版一步跨过 5 格 (0 → 5)</text>
-  <path class="edge" d="M52 62 V46 H652 V62" marker-end="url(#arrow)"/>
-  <g class="node blue"><rect x="28" y="66" width="48" height="30" rx="5"/><text class="mid mono" x="52" y="81">t+0</text></g>
-  <g class="node"><rect x="148" y="66" width="48" height="30" rx="5"/><text class="mid mono mute" x="172" y="81">t+1</text></g>
-  <g class="node"><rect x="268" y="66" width="48" height="30" rx="5"/><text class="mid mono mute" x="292" y="81">t+2</text></g>
-  <g class="node"><rect x="388" y="66" width="48" height="30" rx="5"/><text class="mid mono mute" x="412" y="81">t+3</text></g>
-  <g class="node"><rect x="508" y="66" width="48" height="30" rx="5"/><text class="mid mono mute" x="532" y="81">t+4</text></g>
-  <g class="node blue"><rect x="628" y="66" width="48" height="30" rx="5"/><text class="mid mono" x="652" y="81">t+5</text></g>
-
-  <text class="small b ink" x="28" y="124">全锚点展开：每个已提交位置独立重放 KV + 7 掩码</text>
-  <text class="end small" x="676" y="124" fill="var(--teal-ink)">新模型落在 t+4 也能覆盖</text>
-  <path class="edge" d="M52 156 V140 H532 V156" marker-end="url(#arrow)"/>
-  <g class="node blue"><rect x="28" y="160" width="48" height="30" rx="5"/><text class="mid mono" x="52" y="175">t+0</text></g>
-  <g class="node violet"><rect x="148" y="160" width="48" height="30" rx="5"/><text class="mid mono" x="172" y="175">t+1</text></g>
-  <g class="node violet"><rect x="268" y="160" width="48" height="30" rx="5"/><text class="mid mono" x="292" y="175">t+2</text></g>
-  <g class="node violet"><rect x="388" y="160" width="48" height="30" rx="5"/><text class="mid mono" x="412" y="175">t+3</text></g>
-  <g class="node teal"><rect x="508" y="160" width="48" height="30" rx="5"/><text class="mid mono" x="532" y="175">t+4</text></g>
-  <g class="node blue"><rect x="628" y="160" width="48" height="30" rx="5"/><text class="mid mono" x="652" y="175">t+5</text></g>
-  <text class="mid small b" x="352" y="206">9,833 个原始验证锚点 + 33,264 个展开内部锚点 = 43,097 个训练起点</text>
-</svg>
-<svg viewBox="0 0 340 230">
-  <rect class="panel" x="0" y="0" width="340" height="230" rx="12"/>
-  <text class="small b ink" x="18" y="24">原版只记落点 (0 → 5)</text>
-  <path class="edge" d="M36 56 V42 H304 V56" marker-end="url(#arrow)"/>
-  <g class="node blue"><rect x="18" y="60" width="36" height="28" rx="4"/><text class="mid mono" x="36" y="74">0</text></g>
-  <g class="node"><rect x="71.6" y="60" width="36" height="28" rx="4"/><text class="mid mono mute" x="89.6" y="74">1</text></g>
-  <g class="node"><rect x="125.2" y="60" width="36" height="28" rx="4"/><text class="mid mono mute" x="143.2" y="74">2</text></g>
-  <g class="node"><rect x="178.8" y="60" width="36" height="28" rx="4"/><text class="mid mono mute" x="196.8" y="74">3</text></g>
-  <g class="node"><rect x="232.4" y="60" width="36" height="28" rx="4"/><text class="mid mono mute" x="250.4" y="74">4</text></g>
-  <g class="node blue"><rect x="286" y="60" width="36" height="28" rx="4"/><text class="mid mono" x="304" y="74">5</text></g>
-
-  <text class="small b ink" x="18" y="118">展开全部内部锚点 (新落点 4 亦受训)</text>
-  <path class="edge" d="M36 150 V136 H250.4 V150" marker-end="url(#arrow)"/>
-  <g class="node blue"><rect x="18" y="154" width="36" height="28" rx="4"/><text class="mid mono" x="36" y="168">0</text></g>
-  <g class="node violet"><rect x="71.6" y="154" width="36" height="28" rx="4"/><text class="mid mono" x="89.6" y="168">1</text></g>
-  <g class="node violet"><rect x="125.2" y="154" width="36" height="28" rx="4"/><text class="mid mono" x="143.2" y="168">2</text></g>
-  <g class="node violet"><rect x="178.8" y="154" width="36" height="28" rx="4"/><text class="mid mono" x="196.8" y="168">3</text></g>
-  <g class="node teal"><rect x="232.4" y="154" width="36" height="28" rx="4"/><text class="mid mono" x="250.4" y="168">4</text></g>
-  <g class="node blue"><rect x="286" y="154" width="36" height="28" rx="4"/><text class="mid mono" x="304" y="168">5</text></g>
-  <text class="mid small b" x="170" y="206">9,833 + 33,264 = 43,097 个训练起点</text>
-</svg>
-```
-
 我把 Pi 写过的回复重新过了一遍。比如从位置 6 开始，就只用到这里为止已经确认的内容，恢复小模型当时能看到的键值缓存（KV Cache）。后面写了什么只拿来当答案。每个位置都这样做一遍，9,833 个起点就变成了 43,097 个。
 
 按 [Splash 的说明](https://github.com/incoai/splash/blob/9b9c018a3c98277a1c245917b24a96858ec18f5a/docs/models.md#L49-L53)，Inco AI 在 RadixArk 发布的 Qwen4 草稿权重上做了微调。我从 [Inco AI 这份权重](https://huggingface.co/incoai/Qwen4-35B-A3B-DFlash2/tree/c5a9152602aa9af9165e518f1df3aa09688217fe) 出发，接着用 Pi 的记录训练。
@@ -803,7 +571,7 @@ $$
 
 为了单看这次微调有没有用，我关掉了所有查找，每次固定算 8 行。测试用 Python 标准库 `string` 和 `filecmp` 的 26 段回复，训练时都没见过。
 
-```data title="写完同样的 10,548 个 token，Qwen 跑了几次？" bars="验证步数" mark="全锚点 + 前缀奖励" note="测试集：Python 标准库 string 与 filecmp 上未见过的 26 段回复；关闭全部查找与外部候选，固定每次 8 行验证。"
+```data title="写完同样的 10,548 个 token，Qwen 跑了几次？" bars="验证步数" mark="全锚点 + 前缀奖励" note="关掉查找，每步固定验 8 行，只换草稿模型。"
 训练方法 | 验证步数 | 每步平均推进 (tok/步) | 相对原版省步
 原版 DFlash2 | 2444 | 4.32 | —
 真实工具轨迹 Rank-64 | 2257 | 4.67 | -7.65%
@@ -811,7 +579,7 @@ $$
 全锚点 + 前缀奖励 | 2154 | 4.90 | -11.87%
 ```
 
-写完同样的 10,548 个 token，Qwen 少跑了 290 次。
+同样写完 10,548 个 token，Qwen 从跑 2,444 次降到了 2,154 次。还有一类错误，光靠多练几遍很难解决。
 
 ## 五、让小模型也能看到前面读过的代码
 
@@ -830,7 +598,7 @@ Qwen 的稀疏注意力层每次验证时，已经把历史按每 4 个 token �
 
 去掉当前这个位置，还剩 2,047 个。我留下最近的 515 个，用上一轮最后一个已接受位置的分数，挑出 383 块历史记录，按原来的先后顺序填满剩下的 1,532 个位置。
 
-```sketch title="给前面读过的代码留出 1,532 个位置" note="利用 Qwen4 上一步验证刚算出的稀疏注意力块分数，从最多 16,384 个已提交位置中选出 383 个高相关四词块，与最近 515 个连续词拼满 2,047 历史配额。"
+```sketch title="给前面读过的代码留出 1,532 个位置" note="每块 4 个 token。取回的代码按原来的先后顺序排在最近的内容之前。"
 <svg viewBox="0 0 704 228">
   <rect class="panel" x="0" y="0" width="704" height="228" rx="12"/>
   <text class="caps" x="24" y="26">16K COMMITTED DRAFT KV ARCHIVE · 按目标稀疏注意力分数挑块</text>
@@ -924,7 +692,7 @@ $$
 
 所以拷贝的时候，把 Key 再转 $(n'-n)\omega$。Value 没做过 RoPE，照抄。前面那一万多个 token 一个都不用重算。
 
-```sketch title="Key 补转一次，Value 原样复制" note="紫色为归档中携带旧位置相位的缓存键，经 Metal 内核左乘旋转差矩阵后迁至连续虚拟窗口位置（青色）；Value 无旋转相位，原样复制；目标模型与原始归档均保持不变。"
+```sketch title="Key 补转一次，Value 原样复制" note="改的是 Key 记录的位置，原来缓存的内容可以继续用。"
 <svg viewBox="0 0 704 226">
   <rect class="panel" x="0" y="0" width="704" height="226" rx="12"/>
   <circle cx="164" cy="113" r="74" stroke="var(--edge)" stroke-dasharray="3 4" fill="none"/>
@@ -990,261 +758,139 @@ $$
 
 如果随机挑 383 块，再做同样的旋转，能留下的 token 比只看最近的内容还少 0.78%。
 
-```echarts title="同一批历史片段，补转前后差了 665 个 token" note="使用相同的微调权重，在留出项目 filedetail 与 templatego 共 22 条长请求（4.3K–17.1K 上下文）的 1,198 个相同锚点上测得。数值为相对最近连续窗口（recent）的保留 token 变化百分比；三组依次对应 raw（保留旧相位）、random（随机选块并旋转）与 virtual（注意力选块并旋转）。" height="330"
-{
-  "tooltip": {"trigger": "axis", "valueFormatter": "{value}%"},
-  "legend": {},
-  "grid": {"top": 66, "bottom": 42, "left": 30, "right": 16},
-  "xAxis": {
-    "type": "category",
-    "axisLabel": {"interval": 0},
-    "data": ["4–8K\n(678点)", "8–16K\n(374点)", "16K+\n(146点)", "全部\n(1,198点)"]
-  },
-  "yAxis": {
-    "type": "value",
-    "min": -15,
-    "max": 11,
-    "axisLabel": {"formatter": "{value}%"}
-  },
-  "series": [
-    {
-      "name": "只检索不旋转",
-      "type": "bar",
-      "itemStyle": {"color": "var(--stone)"},
-      "label": {"show": true, "position": "bottom", "formatter": "{c}%"},
-      "data": [-11.87, -7.28, -7.13, -9.93]
-    },
-    {
-      "name": "随机选块+旋转",
-      "type": "bar",
-      "itemStyle": {"color": "var(--blue)"},
-      "data": [-1.12, 0.19, -1.78, -0.78]
-    },
-    {
-      "name": "检索+RoPE旋转",
-      "type": "bar",
-      "itemStyle": {"color": "var(--clay)"},
-      "label": {"show": true, "position": "top", "formatter": "+{c}%"},
-      "data": [1.26, 8.06, 3.76, 3.66]
-    }
-  ]
-}
-```
+## 六、同一条编辑请求，现在要多久？
 
-## 六、最后到底快了多少？
+最后，我又回放了开头那条请求，让原版 Splash 和 EnvDraft 各自把准备测试环境的代码抽成一个函数。两边各生成了 793 个 token，整条工具调用逐字节相同。
 
-我把对 Splash 的这些改动放在了 [EnvDraft](https://github.com/mizorewww/envdraft) 里。比如模型要改一段代码，CPU 先把能从文件里抄的部分备好，小模型 DFlash2 也能给出猜测。每一步选一份草稿，再让 Qwen 一起检查里面的 token。
+加上计时探针以后，我才看清时间省在了哪里。原版 Splash 平均每步花 23.68 毫秒。改完以后反而要 31.25 毫秒。但原来要跑 149 步，现在只要 68 步，其中 28 步用上了 CPU 备好的草稿。
 
-```sketch title="一次编辑请求在 EnvDraft 里怎么走" note="橙色为 CPU 异步构建的结构化环境与语义候选；蓝色为 GPU 五层神经草稿模型与 RoPE 虚拟历史窗口；青色为冻结的 Qwen4-35B-A3B 目标验证器，所有候选均须通过目标模型逐步核验后方可提交。"
-<svg viewBox="0 0 704 298">
-  <rect class="panel" x="0" y="0" width="224" height="298" rx="12"/>
-  <text class="caps" x="18" y="24">CPU · 环境与语义候选库</text>
-  <g class="node orange"><rect x="18" y="40" width="188" height="44" rx="6"/><text class="mid b" x="112" y="55">按函数切分，再做转义</text><text class="mid small" x="112" y="73">预拼 JSON oldText / Shell 片段</text></g>
-  <g class="node orange"><rect x="18" y="94" width="188" height="44" rx="6"/><text class="mid b" x="112" y="109">TypeScript 语言服务实验</text><text class="mid small" x="112" y="127">符号绑定解析与跨作用域重命名</text></g>
-  <g class="node plain"><rect x="18" y="148" width="188" height="38" rx="6"/><text class="mid b" x="112" y="167">历史后缀与跨轮检索索引</text></g>
-  <path class="edge" d="M112 186 V206" marker-end="url(#arrow)"/>
-  <g class="node violet"><rect x="18" y="210" width="188" height="66" rx="6"/><text class="mid b" x="112" y="229">用决策树选择草稿</text><text class="mid small" x="112" y="248">匹配长度 · 跨源共识 · 近 8 步反馈</text><text class="mid small" x="112" y="264">与 GPU 预填充并行，零提示词膨胀</text></g>
-
-  <rect class="panel" x="240" y="0" width="224" height="298" rx="12"/>
-  <text class="caps" x="258" y="24">GPU · 神经起草与虚拟窗口</text>
-  <g class="node violet"><rect x="258" y="40" width="188" height="52" rx="6"/><text class="mid b" x="352" y="57">16K 历史选块 + RoPE 重定位</text><tex class="mid small" x="352" y="78">\tilde{k}_{n'} = R_{(n'-n)\omega}\tilde{k}_n</tex></g>
-  <path class="edge" d="M352 92 V110" marker-end="url(#arrow)"/>
-  <g class="node blue"><rect x="258" y="114" width="188" height="62" rx="6"/><text class="mid b" x="352" y="132">DFlash2 五层并行草稿</text><text class="mid small" x="352" y="150">Rank-64 微调 · 连续前缀奖励损失</text><text class="mid small" x="352" y="166">一次前向输出 7 位置 16×16 转移表</text></g>
-  <path class="edge" d="M206 243 H254" marker-end="url(#arrow)"/>
-  <path class="edge" d="M352 176 V206" marker-end="url(#arrow)"/>
-  <g class="node plain"><rect x="258" y="210" width="188" height="66" rx="6"/><text class="mid b" x="352" y="229">动态验证宽度门控</text><text class="mid small" x="352" y="248">新写代码 → 8 行神经候选树</text><text class="mid small" x="352" y="264">64-tok 确认长匹配 → 16 / 32 行直验</text></g>
-
-  <rect class="panel" x="480" y="0" width="224" height="298" rx="12"/>
-  <text class="caps" x="498" y="24">METAL · 冻结目标模型验证</text>
-  <g class="node teal"><rect x="498" y="40" width="188" height="72" rx="6"/><text class="mid b" x="592" y="58">Qwen4-35B-A3B (4-bit)</text><text class="mid small" x="592" y="77">批量验证（8 / 16 / 32 行）</text><text class="mid small" x="592" y="95">重专家优先 · 5.27 KiB 精简线程组</text></g>
-  <path class="edge" d="M446 243 H466 V76 H494" marker-end="url(#arrow)"/>
-  <path class="edge" d="M592 112 V134" marker-end="url(#arrow)"/>
-  <g class="node plain"><rect x="498" y="138" width="188" height="58" rx="6"/><text class="mid b" x="592" y="156">精确状态提交与分歧回滚</text><tex class="mid small" x="592" y="178">S_r = (f_r \circ \cdots \circ f_1)(S_0)</tex></g>
-  <path class="edge" d="M592 196 V218" marker-end="url(#arrow)"/>
-  <g class="node clay"><rect x="498" y="222" width="188" height="42" rx="21"/><text class="mid b" x="592" y="243">无损输出 L = 1 + A 个 token</text></g>
-  <path class="edge dash" d="M592 264 V286 H232 V66 H254" marker-end="url(#arrow)"/>
-</svg>
-<svg viewBox="0 0 340 554">
-  <rect class="panel" x="0" y="0" width="340" height="170" rx="12"/>
-  <text class="caps" x="16" y="24">1 · CPU 环境与语义起草</text>
-  <g class="node orange"><rect x="16" y="38" width="148" height="46" rx="6"/><text class="mid b" x="90" y="54">切分代码并转义</text><text class="mid small" x="90" y="72">oldText 候选块</text></g>
-  <g class="node orange"><rect x="176" y="38" width="148" height="46" rx="6"/><text class="mid b" x="250" y="54">TS 起草实验</text><text class="mid small" x="250" y="72">作用域符号重命名</text></g>
-  <path class="edge" d="M90 84 V102 H170 V108" marker-end="url(#arrow)"/>
-  <path class="edge" d="M250 84 V102 H170" />
-  <g class="node violet"><rect x="16" y="112" width="308" height="42" rx="6"/><text class="mid b" x="170" y="127">用决策树选择草稿</text><text class="mid small" x="170" y="144">与 GPU 并行构建，不占模型输入长度</text></g>
-
-  <rect class="panel" x="0" y="184" width="340" height="176" rx="12"/>
-  <text class="caps" x="16" y="208">2 · GPU 神经起草与宽度门控</text>
-  <g class="node violet"><rect x="16" y="222" width="308" height="42" rx="6"/><text class="mid b" x="170" y="237">16K 历史选块 + RoPE 原地旋转重定位</text><tex class="mid small" x="170" y="254">\tilde{k}_{n'} = R_{(n'-n)\omega}\tilde{k}_n</tex></g>
-  <path class="edge" d="M170 264 V276" marker-end="url(#arrow)"/>
-  <g class="node blue"><rect x="16" y="280" width="148" height="62" rx="6"/><text class="mid b" x="90" y="300">DFlash2</text><text class="mid small" x="90" y="318">前缀奖励微调</text><text class="mid small" x="90" y="333">8 行神经候选树</text></g>
-  <g class="node plain"><rect x="176" y="280" width="148" height="62" rx="6"/><text class="mid b" x="250" y="300">动态宽度门控</text><text class="mid small" x="250" y="318">64-tok 确认长匹配</text><text class="mid small" x="250" y="333">直验 16 / 32 行</text></g>
-
-  <rect class="panel" x="0" y="374" width="340" height="180" rx="12"/>
-  <text class="caps" x="16" y="398">3 · METAL 冻结目标模型验证</text>
-  <g class="node teal"><rect x="16" y="412" width="308" height="48" rx="6"/><text class="mid b" x="170" y="429">Qwen4-35B-A3B · 批量验证</text><text class="mid small" x="170" y="447">GdnTape 递归状态回滚 · 5.27 KiB 精简 MoE 暂存</text></g>
-  <path class="edge" d="M170 460 V476" marker-end="url(#arrow)"/>
-  <g class="node clay"><rect x="16" y="480" width="308" height="36" rx="18"/><text class="mid b" x="170" y="498">无损提交 L = 1 + A 个 token，回写状态与归档</text></g>
-  <text class="mid small mute" x="170" y="536">目标权重与输出分布全程保持不变</text>
-</svg>
-```
-
-### 同一条编辑请求，改之前和改之后
-
-我从 Pi 的记录里取出一条编辑请求。任务是把 Python 测试里准备环境的代码抽成一个函数。固定输入，让原版 Splash 和 EnvDraft 各自生成一遍修改前后的代码。两边写出的 793 个 token 完全一样。
-
-我给每一步加了计时。Qwen 每验证一次草稿，原版 Splash 平均花 23.68 毫秒，改完以后 31.25 毫秒。
-
-每步能验证更多候选，总步数从 149 次降到了 68 次。其中 28 次用上了我在 CPU 上准备的草稿。
-
-```sketch title="两轮回放里，Qwen 一共少检查了 645 个候选" note="两次正反顺序回放合计。灰色包含候选树上未走到的旁支与分歧点之后被丢弃的词。"
-<svg viewBox="0 0 704 196">
-  <rect class="panel" x="0" y="0" width="704" height="196" rx="12"/>
-  <text class="small b ink" x="28" y="28">原版 Splash（单次 149 步 · 23.68 ms/步）</text>
-  <text class="end mono small mute" x="676" y="28">总提交候选 2,589</text>
-  <g class="node teal"><rect x="28" y="42" width="320" height="34" rx="5"/><text class="mid mono b" x="188" y="59">接受 1,288 (49.7%)</text></g>
-  <g class="node"><rect x="352" y="42" width="324" height="34" rx="5"/><text class="mid mono mute" x="514" y="59">未采用 1,301</text></g>
-
-  <text class="small b ink" x="28" y="112">EnvDraft（单次 68 步 · 31.25 ms/步）</text>
-  <text class="end mono small" x="676" y="112" fill="var(--teal-ink)">总提交候选 1,944（少验 645 个）</text>
-  <g class="node teal"><rect x="28" y="126" width="361" height="34" rx="5"/><text class="mid mono b" x="208.5" y="143">接受 1,450 (74.6%)</text></g>
-  <g class="node"><rect x="393" y="126" width="123" height="34" rx="5"/><text class="mid mono mute" x="454.5" y="143">未采用 494</text></g>
-</svg>
-<svg viewBox="0 0 340 202">
-  <rect class="panel" x="0" y="0" width="340" height="202" rx="12"/>
-  <text class="small b ink" x="18" y="26">Splash (149 步)</text>
-  <text class="end mono small mute" x="322" y="26">候选 2,589</text>
-  <g class="node teal"><rect x="18" y="40" width="149" height="32" rx="5"/><text class="mid mono b" x="92.5" y="56">接受 1,288</text></g>
-  <g class="node"><rect x="171" y="40" width="151" height="32" rx="5"/><text class="mid mono mute" x="246.5" y="56">弃 1,301</text></g>
-
-  <text class="small b ink" x="18" y="112">EnvDraft (68 步)</text>
-  <text class="end mono small" x="322" y="112" fill="var(--teal-ink)">候选 1,944</text>
-  <g class="node teal"><rect x="18" y="126" width="168" height="32" rx="5"/><text class="mid mono b" x="102" y="142">接受 1,450</text></g>
-  <g class="node"><rect x="190" y="126" width="58" height="32" rx="5"/><text class="mid mono mute" x="219" y="142">494</text></g>
-</svg>
-```
-
-上图合并了两轮。拆回一轮看，每次验证总会由 Qwen 自己写一个 token，其余的都来自它接受的草稿。
-
-$$
-\begin{aligned}
-\text{Splash}:\quad 793 &= \underbrace{644}_{\text{草稿命中}} + \underbrace{149}_{\text{目标模型步数}} \\
-\text{EnvDraft}:\quad 793 &= \underbrace{725}_{\text{草稿命中}} + \underbrace{68}_{\text{目标模型步数}}
-\end{aligned}
-$$
-
-同一条回复，草稿多猜对 81 个，Qwen 就少跑 81 次。把步数和每步的耗时乘起来，这组回放快了 1.66 倍。
-
-$$
-\frac{\mathrm{TPS}_{\mathrm{EnvDraft}}}{\mathrm{TPS}_{\mathrm{Splash}}} = \underbrace{\frac{149}{68}}_{\text{步数比 } 2.19\times} \times \underbrace{\frac{23.68\;\mathrm{ms}}{31.25\;\mathrm{ms}}}_{\text{单步耗时比 } 0.76\times} \approx 1.66\times
-$$
-
-去掉计时用的探针，我又换着顺序跑了四次。两边输出逐字节相同，原来要 **3.68 秒，现在要 2.10 秒**，从 215.23 到 378.17 tok/s。
-
-下面的动画把三种跑法放在一起，进度条按平均速度推进。停在 2.10 秒时，EnvDraft 刚好写完。下面的滑块可以调草稿每个位置猜对的概率，看看猜得没那么准时，一次验 32 行还划不划算。
-
-```widget src="../widgets/envdraft/verify.js" title="同一条编辑请求，2.10 秒时各写了多少？" note="动画按平均速度播放。Splash 和 EnvDraft 的速度取自 v1.0.0 正反两轮回放，步数取自带计时探针的回放。单行解码按 Terminal-Bench 实测的 84.91 tok/s 估算。下方曲线代入 M3 Max 在 8、16、32 行下的实测单步耗时。"
+```widget src="../widgets/envdraft/verify.js" title="同一条编辑请求，2.10 秒时各写了多少？" note="按平均速度播放。逐个生成按 85 tok/s 估算，另外两条取自同一请求的回放。"
 ../images/envdraft/w-verify.png | 静态图：单行自回归（85 tok/s）、原版 Splash（215 tok/s，149 步）与 EnvDraft（378 tok/s，68 步）在 2.10 秒时刻的完成度对比，以及 8/16/32 行验证吞吐随命中率变化的曲线
 ../images/envdraft/w-verify-n.png | 手机版静态截图
 ```
 
-### 让 Pi 自己跑
+去掉计时探针，我轮换两边的先后顺序，又跑了四次。写完这条 `edit`，原版 Splash 用了 **3.68 秒**，改完用 **2.10 秒**。在我的 M3 Max 上，这条请求的解码速度从 **215 跑到了 378 tok/s**。
 
-固定一条请求，测到的是生成这段回复的速度。要看 Pi 自己能不能把事情做完，还得让它从读文件开始，自己决定改哪里、跑什么命令，遇到报错再怎么改。
+## 附录：在本机复现
 
-我从自己维护的仓库里挑了三处已经做过的改动，把代码退回去，让原版 Pi 1.11.0 再做一次。
+[EnvDraft](https://github.com/mizorewww/envdraft) 里有补丁、草稿模型的权重增量、回放和脱敏后的计时记录。只想看结果的话，有 Python 3 就够了，不用下载模型。
 
-- `extract` 要把两处测试共用的环境准备代码抽成一个函数。
-- `exit` 要让基准测试失败时返回非零退出码，同时把失败记录留在 CSV 里。
-- `single` 要改一个跑基准测试的命令行工具。原来一次比较多个配置，现在还得能单独跑一个。比如 `--modes swe` 只跑一种，`--modes stock swe fusion` 一次跑三种。
+```sh
+git clone -b v1.0.0 --depth 1 https://github.com/mizorewww/envdraft.git
+cd envdraft
+./envdraft report
+```
 
-每道题放在单核、2 GB 内存的 Linux 容器里，给 65 秒。Pi 退出以后再跑它看不到的测试。三道题为一轮，每轮重启推理服务，换个出题顺序。
+在 Apple Silicon Mac 上实跑需要 macOS 26.4 或更新版本、带 Metal 4 工具链的 Xcode 和 `uv`。第一次会编译两套引擎，下载约 34 GB 的权重和增量包。
 
-```echarts title="Pi 跑三轮仓库任务的解码速度（tok/s）" note="逐个生成和原版 Splash 的速度来自同一台机器上的单题对照；EnvDraft 测的是三道真实维护任务连续三次独立重启的整批净解码吞吐（扣除每条回复由预填充产生的首词，不计工具执行与等待时间）。" height="335"
+```sh
+# 正反两轮 ABBA 对跑原版 Splash 与 EnvDraft（逐字核对编辑参数一致性）
+./envdraft replay
+
+# 启动本地推理服务（监听 http://127.0.0.1:18382/v1，模型名 qwen4）
+./envdraft serve
+```
+
+我给 Splash 提了三个 PR，分别是 [检查恢复前缀快照后输出在哪里分叉](https://github.com/incoai/splash/pull/1588)、[补上跨验证块的采样测试](https://github.com/incoai/splash/pull/1589) 和 [用一次完整的文件编辑测速](https://github.com/incoai/splash/pull/1590)。
+
+## 附录：前缀奖励的梯度
+
+DFlash2[@dflash2] 给每个位置留了 16 个候选，再给相邻位置的 $16\times16$ 种搭配打分。前一个词是 $a$ 时，当前词 $b$ 在原来得分 $U_i(b)$ 的基础上，加上这一对词的搭配分。
+
+$$
+S_i(a, b) = U_i(b) + \bigl\langle A_a \odot g(h_i),\; B_b \bigr\rangle
+$$
+
+$A_a$ 和 $B_b$ 是两个词各自的向量，$g(h_i)$ 让搭配分随上下文变化。要是前面选了 `raise`，这时再去查 `ValueError` 对应的分数就行。
+
+训练时固定前一个词为正确答案，记当前正确答案为 $y_i$，它和最强的错误候选之间的分差是
+
+$$
+m_i = S_i(y_i) - \max_{v \ne y_i} S_i(v)
+$$
+
+对第 $i$ 个分差求导。前 $i-1$ 项里还没有 $s_i$，从第 $i$ 项开始，后面每一项都有它。
+
+$$
+\frac{\partial R_{\mathrm{prefix}}}{\partial m_i} = \sum_{j=i}^{7} \left(\prod_{r \ne i}^{j} s_r\right) \frac{\partial s_i}{\partial m_i} = \frac{1 - s_i}{\tau} \sum_{j=i}^{7} \prod_{r=1}^{j} s_r
+$$
+
+假如七个位置都恰好打平，$s_i=1/2$。把最后一位的梯度算作 1，前面各位就是 $2^{8-i}-1$。
+
+**127，63，31，15，7，3，1。**
+
+第一位的分数出现在全部七项连乘里，最后一位只出现一次。即使没有手动加权，打平时第一位的梯度也有最后一位的 127 倍。
+
+```plot title="命中率影响能走多远，位置影响梯度大小" note="左图看每步能写多长，右图看各位置的分差对奖励有多大影响。"
 {
-  "tooltip": {"trigger": "axis", "valueFormatter": "{value} tok/s"},
-  "grid": {"left": 8, "right": 45, "top": 28, "bottom": 12},
-  "xAxis": {
-    "type": "value",
-    "max": 400,
-    "interval": 100
-  },
-  "yAxis": {
-    "type": "category",
-    "inverse": true,
-    "axisLabel": {"interval": 0, "fontSize": 11},
-    "data": ["逐个生成", "原版 Splash", "第 1 轮", "第 2 轮", "第 3 轮", "三轮合并"]
-  },
-  "series": [
+  "cols": 2,
+  "legend": [
+    {"label": "32 行验证 (k=31)", "color": "var(--clay)", "shape": "line"},
+    {"label": "16 行验证 (k=15)", "color": "var(--blue)", "shape": "line"},
+    {"label": "8 行验证 (k=7)", "color": "var(--teal)", "shape": "line"}
+  ],
+  "panels": [
     {
-      "type": "bar",
-      "label": {"show": true, "position": "right", "formatter": "{c}", "color": "var(--ink)"},
-      "markLine": {
-        "silent": true,
-        "z": 0,
-        "symbol": "none",
-        "lineStyle": {"color": "var(--muted)", "type": "dashed", "width": 1},
-        "label": {"position": "start", "formatter": "340", "color": "var(--muted)", "textBorderColor": "transparent"},
-        "data": [{"xAxis": 340}]
-      },
-      "data": [
-        {"value": 84.9, "itemStyle": {"color": "var(--stone)"}},
-        {"value": 215.2, "itemStyle": {"color": "var(--stone)"}},
-        {"value": 363.5, "itemStyle": {"color": "var(--teal)"}},
-        {"value": 343.0, "itemStyle": {"color": "var(--teal)"}},
-        {"value": 349.2, "itemStyle": {"color": "var(--teal)"}},
-        {"value": 352.0, "itemStyle": {"color": "var(--clay)"}}
+      "title": "期望推进长度 $\\mathbb{E}[L]$ 随命中率 $\\alpha$ 的增长",
+      "height": 265,
+      "narrowHeight": 230,
+      "x": {"domain": [0.5, 1.0], "tickFormat": ".0%", "label": "条件命中率 α"},
+      "y": {"domain": [0, 33], "label": "每步推进 token 数"},
+      "grid": true,
+      "marks": [
+        {"mark": "line", "data": [
+          {"a": 0.50, "l": 2.00}, {"a": 0.55, "l": 2.22}, {"a": 0.60, "l": 2.50}, {"a": 0.65, "l": 2.86},
+          {"a": 0.70, "l": 3.33}, {"a": 0.75, "l": 4.00}, {"a": 0.80, "l": 4.99}, {"a": 0.85, "l": 6.62},
+          {"a": 0.90, "l": 9.69}, {"a": 0.93, "l": 13.02}, {"a": 0.96, "l": 19.23}, {"a": 0.98, "l": 25.33}, {"a": 1.00, "l": 32.00}
+        ], "x": "a", "y": "l", "stroke": "var(--clay)", "strokeWidth": 2.2},
+        {"mark": "line", "data": [
+          {"a": 0.50, "l": 2.00}, {"a": 0.55, "l": 2.22}, {"a": 0.60, "l": 2.50}, {"a": 0.65, "l": 2.85},
+          {"a": 0.70, "l": 3.32}, {"a": 0.75, "l": 3.96}, {"a": 0.80, "l": 4.86}, {"a": 0.85, "l": 6.17},
+          {"a": 0.90, "l": 8.15}, {"a": 0.93, "l": 9.81}, {"a": 0.96, "l": 12.00}, {"a": 0.98, "l": 13.79}, {"a": 1.00, "l": 16.00}
+        ], "x": "a", "y": "l", "stroke": "var(--blue)", "strokeWidth": 2},
+        {"mark": "line", "data": [
+          {"a": 0.50, "l": 1.99}, {"a": 0.55, "l": 2.20}, {"a": 0.60, "l": 2.46}, {"a": 0.65, "l": 2.77},
+          {"a": 0.70, "l": 3.14}, {"a": 0.75, "l": 3.60}, {"a": 0.80, "l": 4.16}, {"a": 0.85, "l": 4.85},
+          {"a": 0.90, "l": 5.70}, {"a": 0.95, "l": 6.73}, {"a": 1.00, "l": 8.00}
+        ], "x": "a", "y": "l", "stroke": "var(--teal)", "strokeWidth": 2.2},
+        {"mark": "dot", "data": [
+          {"a": 0.80, "l": 4.16}, {"a": 0.90, "l": 5.70}
+        ], "x": "a", "y": "l", "fill": "var(--teal)", "r": 4, "tip": ["a", "l"]},
+        {"mark": "text", "data": [
+          {"a": 0.80, "l": 4.16, "t": "80% → 4.16"}
+        ], "x": "a", "y": "l", "text": "t", "dx": -18, "dy": -12, "fill": "var(--ink)"},
+        {"mark": "text", "data": [
+          {"a": 0.90, "l": 5.70, "t": "90% → 5.70 (+37%)"}
+        ], "x": "a", "y": "l", "text": "t", "dx": -6, "dy": 15, "fill": "var(--ink)"}
+      ]
+    },
+    {
+      "title": "$R_{\\mathrm{prefix}}$ 在各草稿槽位的自然梯度比",
+      "height": 265,
+      "narrowHeight": 230,
+      "x": {"label": "草稿预测位置 i", "domain": ["1", "2", "3", "4", "5", "6", "7"]},
+      "y": {"domain": [0, 142], "label": "相对梯度 (第 7 位 = 1)"},
+      "grid": true,
+      "marks": [
+        {"mark": "barY", "data": [
+          {"i": "1", "g": 127}, {"i": "2", "g": 63}, {"i": "3", "g": 31},
+          {"i": "4", "g": 15}, {"i": "5", "g": 7}, {"i": "6", "g": 3}, {"i": "7", "g": 1}
+        ], "x": "i", "y": "g", "fill": "var(--clay)", "tip": ["i", "g"]},
+        {"mark": "text", "data": [
+          {"i": "1", "g": 127, "t": "127"}, {"i": "2", "g": 63, "t": "63"}, {"i": "3", "g": 31, "t": "31"},
+          {"i": "4", "g": 15, "t": "15"}, {"i": "5", "g": 7, "t": "7"}, {"i": "6", "g": 3, "t": "3"}, {"i": "7", "g": 1, "t": "1"}
+        ], "x": "i", "y": "g", "text": "t", "dy": -8, "fill": "var(--ink)"}
       ]
     }
   ]
 }
 ```
 
-三轮下来，116 条回复，扣掉每条在预填充时就出来的第一个 token，一共生成了 37,050 个。解码用了 105.245 秒，合起来是 **352.04 tok/s**。
+最后把奖励和另外三项损失合起来，最小化下面的目标。
 
-这里没算读输入、等命令执行和跑测试的时间。
-
-```data title="三道题各跑三次，哪道最快？" bars="解码 tok/s" mark="single（单配置运行模式）" note="通过率由容器内后置隐藏测试独立判定。只合并前两道通过测试的任务（8,712 token / 32.40 s），解码速度为 268.92 tok/s。"
-仓库维护任务 | 净解码 token | 每步推进 (tok/步) | 解码 tok/s | 隐藏功能测试
-extract（抽取公共函数） | 6084 | 6.05 | 283.99 | 3 / 3 通过
-exit（保留失败记录与退出码） | 2628 | 4.68 | 239.49 | 3 / 3 通过
-single（单配置运行模式） | 28338 | 9.79 | 389.00 | 0 / 3 通过
-```
-
-### 写得最快的那道题
-
-让命令行工具支持单独跑一个配置的那道题（`single`），解码速度接近 390 tok/s，三次都没通过隐藏测试。
-
-我翻了一份开发期间的记录。为了确认新旧两种用法都能跑，Qwen 连着写了两份 42 行的 Python 测试脚本。第 18 轮测一个配置，第 19 轮测三个。
-
-两份做个 diff，只有第 38 和第 40 行不一样。
-
-第二次写到第 38 行才需要换参数。在这之前，Qwen 连续 13 次验证，每次都写满 32 个 token。光抄前 37 行的那一小段，速度到了 641.5 tok/s。
-
-```trace title="两份测试脚本的第 27 行" note="取自开发期间的 single 任务第 18–19 轮，节选第 27、38–40 行和判分报错。"
-cmd | python3 - <<'EOF'
-  # 第 1–26 行：构造模拟计时目录与输入记录
-  "timing": {"predicted_n": 10, "predicted_ms": 100.0, "first_token_ms": 20.0},
-  # …
-  sys.argv = ['fusion_terminal.py', '--id', 'abc', '--save', '/tmp/x.csv', '--modes', 'swe']
-  ft.main()
-  print("single-mode run completed")
-  EOF
-note | 第 18 轮：模型首写 42 行自测脚本，第 27 行给模拟数据填上了 first_token_ms
-out | single-mode run completed
-cmd | python3 - <<'EOF'
-  # 第 1–37 行与上一条命令逐字相同（含第 27 行的 "first_token_ms": 20.0）
-  sys.argv = ['fusion_terminal.py', '--id', 'abc', '--save', '/tmp/x.csv', '--modes', 'stock', 'swe', 'fusion']
-  ft.main()
-  print("multi-mode run completed")
-  EOF
-note | 第 19 轮：前 37 行一字未改，触发连续 13 次 32 行满额验证（局部 641.5 tok/s）
-out | multi-mode run completed
-error | KeyError: 'first_token_ms'
-note | 隐藏测试集里有一条记录不含该可选字段，模型主代码直接用字典下标读取导致崩溃
-```
-
-这两份脚本都会造一条假的计时记录。第 27 行的 `"first_token_ms": 20.0` 表示等了 20 毫秒才收到第一个 token。这个字段可以没有，两份脚本却都填了。隐藏测试给了一条缺少这个字段的记录，程序直接按键名去取值，就报了 `KeyError`。
+$$
+\mathcal{L} = 0.25\,\mathcal{L}_{\mathrm{vocab}} + 0.65\,\mathcal{L}_{\mathrm{edge}} + 0.10\,\mathcal{L}_{\mathrm{top16}} - 0.25\,R_{\mathrm{prefix}}
+$$
 
 ## 附录：几个 Metal 内核的改动
 
@@ -1308,31 +954,7 @@ $$
 
 **下投影少留一点空间。** 专家算完中间结果，还要乘一块矩阵，把输出变回模型用的维度。这一步叫下投影。GPU 上一起执行同一条指令的线程组成一个 SIMD 组，原来每组留两块 $32\times32$ 的权重。我改成一块 $32\times32$ 权重和一块 $8\times32$ 输入。编译后每个线程组从 8,464 字节降到 5,392 字节，16 组测试的 4,718,592 个输出值逐字节一致。
 
-最后这处单独跑固定 8 行的测试，快慢还在噪声里。合入前后，完整的三轮 Pi 任务从 326.72 到了 352.04 tok/s。Pi 每次走的路径会变，我没法把这段差额全算在这一个内核上。
-
-## 附录：在本机复现
-
-[EnvDraft](https://github.com/mizorewww/envdraft) 里有补丁、草稿模型的权重增量、回放和脱敏后的计时记录。只想看结果的话，有 Python 3 就够了，不用下载模型。
-
-```sh
-git clone -b v1.0.0 --depth 1 https://github.com/mizorewww/envdraft.git
-cd envdraft
-./envdraft report
-```
-
-在 Apple Silicon Mac 上实跑需要 macOS 26.4 或更新版本、带 Metal 4 工具链的 Xcode 和 `uv`。第一次会编译两套引擎，下载约 34 GB 的权重和增量包。
-
-```sh
-# 正反两轮 ABBA 对跑原版 Splash 与 EnvDraft（逐字核对编辑参数一致性）
-./envdraft replay
-
-# 启动本地推理服务（监听 http://127.0.0.1:18382/v1，模型名 qwen4）
-./envdraft serve
-```
-
-装了 Docker 和 npm 还可以用 `./envdraft benchmark` 重跑那三道题。想比较同一条回复的速度，用 `./envdraft replay`。
-
-我给 Splash 提了三个 PR，分别是 [检查恢复前缀快照后输出在哪里分叉](https://github.com/incoai/splash/pull/1588)、[补上跨验证块的采样测试](https://github.com/incoai/splash/pull/1589) 和 [用一次完整的文件编辑测速](https://github.com/incoai/splash/pull/1590)。
+最后这处单独测固定 8 行的验证，速度差异还在噪声里。
 
 ## 参考资料
 
